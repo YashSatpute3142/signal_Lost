@@ -1,0 +1,24 @@
+{
+  "name": "signal-lost",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "test": "vitest run",
+    "db:validate": "prisma validate"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "prisma": "^6.19.3",
+    "vitest": "^5.1.2"
+  }
+}

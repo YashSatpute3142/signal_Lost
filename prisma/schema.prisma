@@ -1,0 +1,196 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlayerRole {
+  EXPLORER
+  OPERATOR
+}
+
+enum RoomStatus {
+  WAITING_FOR_PLAYERS
+  FULL
+  READY
+  STARTED
+  COMPLETED
+  CLOSED
+}
+
+enum MatchStatus {
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  ABANDONED
+}
+
+enum MatchOutcome {
+  SUCCESS
+  PARTIAL_SUCCESS
+  FAILURE
+  ABANDONED
+}
+
+enum ObjectiveStatus {
+  LOCKED
+  AVAILABLE
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum RadioStatus {
+  SENT
+  DELIVERED
+}
+
+model User {
+  id            String         @id @default(cuid())
+  username      String         @unique
+  email         String         @unique
+  passwordHash  String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  sessions      Session[]
+  hostedRooms   GameRoom[]     @relation("RoomHost")
+  memberships   RoomMember[]
+  matchPlayers  MatchPlayer[]
+  radioMessages RadioMessage[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model GameRoom {
+  id        String       @id @default(cuid())
+  code      String       @unique
+  hostId    String
+  status    RoomStatus   @default(WAITING_FOR_PLAYERS)
+  createdAt DateTime     @default(now())
+  expiresAt DateTime?
+  host      User         @relation("RoomHost", fields: [hostId], references: [id])
+  members   RoomMember[]
+  match     Match?
+}
+
+model RoomMember {
+  id       String      @id @default(cuid())
+  roomId   String
+  userId   String
+  role     PlayerRole?
+  isReady  Boolean     @default(false)
+  joinedAt DateTime    @default(now())
+  room     GameRoom    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id])
+
+  @@unique([roomId, userId])
+  @@unique([roomId, role])
+}
+
+model Facility {
+  id      String  @id
+  name    String
+  version Int
+  matches Match[]
+}
+
+model Match {
+  id         String              @id @default(cuid())
+  roomId     String              @unique
+  facilityId String
+  status     MatchStatus         @default(RUNNING)
+  startedAt  DateTime            @default(now())
+  endedAt    DateTime?
+  room       GameRoom            @relation(fields: [roomId], references: [id])
+  facility   Facility            @relation(fields: [facilityId], references: [id])
+  players    MatchPlayer[]
+  objectives ObjectiveProgress[]
+  messages   RadioMessage[]
+  events     MatchEvent[]
+  result     MatchResult?
+}
+
+model MatchPlayer {
+  id       String     @id @default(cuid())
+  matchId  String
+  userId   String
+  role     PlayerRole
+  joinedAt DateTime   @default(now())
+  match    Match      @relation(fields: [matchId], references: [id])
+  user     User       @relation(fields: [userId], references: [id])
+
+  @@unique([matchId, userId])
+  @@unique([matchId, role])
+}
+
+model Objective {
+  id          String              @id @default(cuid())
+  facilityId  String
+  key         String
+  title       String
+  description String
+  isOptional  Boolean             @default(false)
+  progress    ObjectiveProgress[]
+
+  @@unique([facilityId, key])
+}
+
+model ObjectiveProgress {
+  id          String          @id @default(cuid())
+  matchId     String
+  objectiveId String
+  status      ObjectiveStatus @default(LOCKED)
+  completedAt DateTime?
+  match       Match           @relation(fields: [matchId], references: [id])
+  objective   Objective       @relation(fields: [objectiveId], references: [id])
+
+  @@unique([matchId, objectiveId])
+}
+
+model RadioMessage {
+  id        String      @id @default(cuid())
+  matchId   String
+  senderId  String
+  content   String      @db.VarChar(200)
+  status    RadioStatus @default(SENT)
+  createdAt DateTime    @default(now())
+  match     Match       @relation(fields: [matchId], references: [id])
+  sender    User        @relation(fields: [senderId], references: [id])
+
+  @@index([matchId, createdAt])
+}
+
+model MatchEvent {
+  id        String   @id @default(cuid())
+  matchId   String
+  actorId   String?
+  eventType String
+  payload   Json
+  createdAt DateTime @default(now())
+  match     Match    @relation(fields: [matchId], references: [id])
+
+  @@index([matchId, createdAt])
+}
+
+model MatchResult {
+  id        String       @id @default(cuid())
+  matchId   String       @unique
+  outcome   MatchOutcome
+  score     Int
+  duration  Int
+  createdAt DateTime     @default(now())
+  match     Match        @relation(fields: [matchId], references: [id])
+}

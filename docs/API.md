@@ -1,0 +1,20 @@
+# Signal Lost: REST API (v1)
+
+Response shape: `{ ok: true, data }` or `{ ok: false, error: { code, message } }`
+
+| Method and path | Body | Success |
+|---|---|---|
+| POST /api/auth/register | { username, email, password } | 201, user; sets cookie |
+| POST /api/auth/login | { email, password } | 200, user; sets cookie |
+| POST /api/auth/logout | none | 200 |
+| GET /api/auth/me | none | 200, user |
+| GET /api/results | none | 200, your past results |
+| GET /api/results/:matchId | none | 200, only if you played it |
+| GET /api/health | none | 200 |
+
+- username: 3 to 20 letters, numbers or _; password: 8 to 72 characters (bcrypt limit is 72 bytes, so validate bytes)
+- Passwords are stored as bcrypt hashes; session tokens are stored hashed
+- Cookie: httpOnly, Secure in production, SameSite=Lax; lasts 7 days
+- Login and register are rate limited
+- Deployment: serve web and API under the same site, otherwise the Lax cookie is not sent (Chat 10)
+- Rooms are managed only through Socket.IO

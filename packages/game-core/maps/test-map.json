@@ -1,0 +1,40 @@
+{
+  "id": "test-map",
+  "name": "Test map",
+  "version": 1,
+  "tiles": [
+    "##################",
+    "#.....#.....#....#",
+    "#.....#.....#....#",
+    "#.....#.....#....#",
+    "#................#",
+    "#.....#..o..#....#",
+    "#.....#..o..#....#",
+    "#.....#.....#....#",
+    "#.....#.....#....#",
+    "##################"
+  ],
+  "spawn": {"x": 2, "y": 4},
+  "rooms": [
+    {"id": "start", "name": "Start room", "x": 1, "y": 1, "w": 5, "h": 8},
+    {"id": "middle", "name": "Middle room", "x": 7, "y": 1, "w": 5, "h": 8},
+    {"id": "vault", "name": "Vault", "x": 13, "y": 1, "w": 4, "h": 8}
+  ],
+  "doors": [
+    {"id": "door-manual", "x": 6, "y": 4, "state": "CLOSED", "electronic": false},
+    {"id": "door-electronic", "x": 12, "y": 4, "state": "LOCKED", "electronic": true}
+  ],
+  "objects": [
+    {"id": "access-card", "type": "ACCESS_CARD", "x": 10, "y": 2},
+    {"id": "battery-1", "type": "BATTERY", "x": 1, "y": 1},
+    {"id": "battery-2", "type": "BATTERY", "x": 10, "y": 7},
+    {"id": "generator", "type": "GENERATOR", "x": 15, "y": 2},
+    {"id": "research-data", "type": "RESEARCH_DATA", "x": 15, "y": 7},
+    {"id": "extraction", "type": "EXTRACTION", "x": 14, "y": 4},
+    {"id": "hazard-1", "type": "HAZARD", "x": 8, "y": 3},
+    {"id": "terminal-1", "type": "TERMINAL", "x": 4, "y": 7}
+  ],
+  "cameras": [
+    {"id": "cam-01", "name": "Middle room", "x": 7, "y": 1, "radius": 5}
+  ]
+}
