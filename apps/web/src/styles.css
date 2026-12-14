@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+@theme {
+  --color-dark: #070908; --color-panel: #0e1210; --color-metal: #2f3a33; --color-dim: #7d8c80;
+  --color-text: #d5e0d2; --color-green: #8fc58a; --color-amber: #e8ac45;
+  --font-head: 'Silkscreen', monospace; --font-mono: 'IBM Plex Mono', monospace;
+}
+body { @apply bg-dark text-text font-mono; }
+h1, h2 { @apply font-head text-amber; }
+.btn { @apply block border-2 border-metal bg-panel px-4 py-3 text-left font-head hover:border-amber focus-visible:border-amber focus-visible:outline-none disabled:text-dim disabled:hover:border-metal; }
+.signal { animation: scroll-signal 3s linear infinite; }
+@keyframes scroll-signal { to { transform: translateX(-100px); } }
+@media (prefers-reduced-motion: reduce) { .signal { animation: none; } }

@@ -10,6 +10,7 @@
     "packages/*"
   ],
   "scripts": {
+    "dev": "npm run dev -w @signal-lost/web",
     "lint": "eslint .",
     "test": "vitest run",
     "db:validate": "prisma validate"
