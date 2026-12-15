@@ -1,0 +1,19 @@
+{
+  "name": "@signal-lost/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=../../.env src/server.js"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "@signal-lost/shared": "0.1.0",
+    "bcryptjs": "^3.0.3",
+    "express": "^5.2.1",
+    "socket.io": "^4.8.3"
+  }
+}

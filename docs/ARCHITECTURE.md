@@ -8,5 +8,5 @@
 ## Rules
 - The server owns all game state. Clients send commands only.
 - Each role gets its own payload. Real maps stay in `apps/server/src/game/maps/`.
-- Active match state is in server memory; meaningful events and results go to PostgreSQL.
+- Active match state is in server memory; meaningful events and results go to MySQL.
 - ES modules only. Redis only when more than one server is needed.

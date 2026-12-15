@@ -10,3 +10,5 @@ h1, h2 { @apply font-head text-amber; }
 .signal { animation: scroll-signal 3s linear infinite; }
 @keyframes scroll-signal { to { transform: translateX(-100px); } }
 @media (prefers-reduced-motion: reduce) { .signal { animation: none; } }
+.field { @apply w-full border-2 border-metal bg-panel px-3 py-2 text-text focus:border-amber focus:outline-none; }
+.box { @apply border-2 border-metal bg-panel p-4; }

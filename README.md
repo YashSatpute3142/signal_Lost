@@ -8,6 +8,6 @@ npm run lint
 npm test
 ```
 
-Copy `.env.example` to `.env`, then run `npm run db:validate`.
+Setup and run steps: `docs/handovers/CHAT_04.md`, section 4.
 
 Documents are in `docs/`. Each development chat adds a handover to `docs/handovers/`.

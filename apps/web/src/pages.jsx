@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { useSession } from './socket/session.js';
 import { useSettings } from './settings.js';
 
 const Signal = () => (
@@ -15,18 +16,20 @@ const Page = ({ title, children }) => (
 );
 const Back = () => <Link className="btn" to="/">Back to menu</Link>;
 
-export const Menu = () => (
+export const Menu = () => {
+  const serverUp = useSession((s) => s.serverUp);
+  return (
   <Page title="SIGNAL LOST">
     <Signal />
     <p className="text-dim">Two players. Two views. One way out.</p>
-    <button className="btn" disabled>Create game (lobby not built yet)</button>
-    <button className="btn" disabled>Join game (lobby not built yet)</button>
+    <Link className="btn" to="/lobby">Create or join game</Link>
     <Link className="btn" to="/play">Test walk</Link>
     <Link className="btn" to="/how-to-play">How to play</Link>
     <Link className="btn" to="/settings">Settings</Link>
-    <p className="text-xs text-dim">v0.1.0 · OFFLINE PROTOTYPE</p>
+    <p className="text-xs text-dim">v0.1.0 · SERVER {serverUp ? 'ONLINE' : 'OFFLINE'}</p>
   </Page>
-);
+  );
+};
 
 export const HowTo = () => (
   <Page title="HOW TO PLAY">

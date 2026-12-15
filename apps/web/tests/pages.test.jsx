@@ -8,10 +8,10 @@ const show = (page) => render(<MemoryRouter>{page}</MemoryRouter>);
 afterEach(cleanup);
 
 describe('screens', () => {
-  it('menu links to the test walk and disables the unbuilt lobby', () => {
+  it('menu links to the test walk and the lobby', () => {
     show(<Menu />);
     expect(screen.getByRole('link', { name: 'Test walk' }).getAttribute('href')).toBe('/play');
-    expect(screen.getByRole('button', { name: /create game/i }).disabled).toBe(true);
+    expect(screen.getByRole('link', { name: /create or join/i }).getAttribute('href')).toBe('/lobby');
   });
   it('how to play explains both roles', () => {
     show(<HowTo />);

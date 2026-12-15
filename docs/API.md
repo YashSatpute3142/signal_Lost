@@ -18,3 +18,8 @@ Response shape: `{ ok: true, data }` or `{ ok: false, error: { code, message } }
 - Login and register are rate limited
 - Deployment: serve web and API under the same site, otherwise the Lax cookie is not sent (Chat 10)
 - Rooms are managed only through Socket.IO
+
+## Added in Chat 4
+- Error codes: `ALREADY_EXISTS` (409, register), `SERVER_ERROR` (500), `FORBIDDEN` (403, wrong Origin).
+- Login and register: 10 attempts per minute per IP (behind a proxy, set Express `trust proxy` in Chat 10).
+- `/api/results` is not built yet (Chat 8).

@@ -82,3 +82,9 @@ UNAUTHENTICATED, FORBIDDEN_ROLE, INVALID_PAYLOAD, RATE_LIMITED, ROOM_NOT_FOUND, 
 
 ## Added to the original plan
 player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:status
+
+## Lobby behaviour (Chat 4, swap rule needs owner approval)
+- player:select-role with a taken role swaps both roles if the other player is not ready; otherwise ROLE_TAKEN.
+- A disconnected player is set to not ready and removed from the lobby after 60 s.
+- Rooms expire 2 hours after the last lobby change.
+- game:start is not built yet (Chat 5).
