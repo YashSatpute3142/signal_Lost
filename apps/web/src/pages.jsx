@@ -18,10 +18,12 @@ const Back = () => <Link className="btn" to="/">Back to menu</Link>;
 
 export const Menu = () => {
   const serverUp = useSession((s) => s.serverUp);
+  const match = useSession((s) => s.match);
   return (
   <Page title="SIGNAL LOST">
     <Signal />
     <p className="text-dim">Two players. Two views. One way out.</p>
+    {match && <Link className="btn border-green text-green" to="/match">Return to your match</Link>}
     <Link className="btn" to="/lobby">Create or join game</Link>
     <Link className="btn" to="/play">Test walk</Link>
     <Link className="btn" to="/how-to-play">How to play</Link>

@@ -16,7 +16,8 @@
     "db:validate": "prisma validate",
     "dev:server": "npm run dev -w @signal-lost/server",
     "db:up": "docker compose up -d",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "test:db": "node scripts/test-db.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

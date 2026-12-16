@@ -97,5 +97,14 @@ export function createRooms(store) {
       me.ready = false;
     })),
     ready: (userId, ready) => inOrder(async () => edit(await current(userId), userId, (_room, me) => (me.ready = ready))),
+    // Only the host can start, and only when both players are ready. The store checks again inside its transaction.
+    start: (userId, facility) => inOrder(async () => store.startMatch(await current(userId), {
+      facility,
+      check: (room) => {
+        if (!room || room.expiresAt < new Date()) throw new RoomError(ErrorCode.ROOM_NOT_FOUND, 'You are not in a lobby.');
+        if (room.hostId !== userId) throw new RoomError('FORBIDDEN', 'Only the host can start the game.');
+        if (room.status !== 'READY') throw new RoomError(ErrorCode.NOT_READY, 'Both players must be ready.');
+      },
+    })),
   };
 }

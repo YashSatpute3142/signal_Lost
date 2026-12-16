@@ -26,7 +26,9 @@ export function Room({ room, userId }) {
       })}
       <button className="btn" onClick={() => send(EVENTS.PLAYER_SELECT_ROLE, { role: swapTo })}>{room.players.length > 1 ? 'Swap roles' : `Play as ${swapTo}`}</button>
       <button className="btn" aria-pressed={me.ready} onClick={() => send(EVENTS.PLAYER_READY, { ready: !me.ready })}>{me.ready ? 'Not ready' : 'Ready'}</button>
-      <button className="btn" disabled>{room.status === 'READY' ? 'Both ready. Match start comes in Chat 5' : 'Start game needs two ready players'}</button>
+      {room.status === 'READY' && room.hostId === userId
+        ? <button className="btn border-green text-green" onClick={() => send(EVENTS.GAME_START)}>Start game</button>
+        : <button className="btn" disabled>{room.status === 'READY' ? 'Waiting for the host to start' : 'Start game needs two ready players'}</button>}
       <button className="btn" onClick={() => send(EVENTS.ROOM_LEAVE)}>Leave</button>
     </>
   );

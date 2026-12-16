@@ -1,7 +1,7 @@
 # Handover: Chat 4, Backend, accounts and lobby
 
 ## 1. Status
-Built. Not yet run against a real MySQL database or tried in a real browser.
+Built and run on the owner's Windows PC with MySQL 8. Main goal met: two browsers in one room, different roles, both ready (15 December 2026).
 
 ## 2. Done
 Express server, register/login/logout/me, session cookies, Socket.IO sign-in, create/join/leave, two-player limit, roles, ready status, sign-in and lobby screens, local database file (MySQL, approved by the owner in place of PostgreSQL).
@@ -25,8 +25,9 @@ Also changed: prisma/schema.prisma (MySQL provider, longer email and objective d
 - The server reads the user from the cookie, never from a payload.
 
 ## 6. Tests
-Linux, Node 22: lint clean, 46 of 46, web build succeeds. Server tests use tests/memory-store.js, so database/store.js is NOT tested.
-Not tested: disconnect removal, room expiry, Windows, Node 24.
+Owner's PC (Windows, Node 24.18.0): lint clean, 46 of 46, migration `init` applied to MySQL, register/sign-in, create, join, ready and the swap refusal while the other player is ready all seen working.
+Server tests use tests/memory-store.js, so database/store.js has no automated test.
+Not yet checked: successful swap, refresh returning to the room, disconnect removal after 60 s, room expiry.
 
 ## 7. Warnings reviewed
 - npm audit: 4 high (deepmerge-ts, effect), all reached through the Prisma CLI, which only reads this project's own config. Not used to handle player input. Accepted; `--force` would move to Prisma 7. `npm audit --omit=dev` still lists them because @prisma/client links to prisma. Recheck in Chat 10.
@@ -34,10 +35,12 @@ Not tested: disconnect removal, room expiry, Windows, Node 24.
 
 ## 8. Open
 - Approve the role swap rule (SOCKET_EVENTS.md).
+- Check swap and refresh in the browser.
+- Commit prisma/migrations/ to Git.
 - Expired sessions and rooms are not deleted from the database yet.
 
 ## 9. Next: Chat 5, Real-time multiplayer
 Add game:start in realtime/ and modules/sessions/; create Match and MatchPlayer (needs a Facility row), set room STARTED. Start only after section 8 and the Windows run.
 
 ## 10. Progress
-3 chats done, Chat 4 waiting for your run. Roadmap unchanged.
+3 chats done; Chat 4 is complete once section 8's approval and checks are done. Roadmap unchanged.

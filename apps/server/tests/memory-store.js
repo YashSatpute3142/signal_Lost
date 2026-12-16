@@ -1,9 +1,12 @@
 // Test stand-in for database/store.js.
 export function memoryStore() {
-  const users = [], sessions = new Map(), rooms = new Map();
+  const users = [], sessions = new Map(), rooms = new Map(), matches = [];
   const open = (r) => ['WAITING_FOR_PLAYERS', 'FULL', 'READY'].includes(r.status);
   const name = (id) => users.find((u) => u.id === id).username;
   return {
+    matches,
+    rooms,
+    sessions,
     createUser: async (data) => {
       if (users.some((u) => u.email === data.email || u.username === data.username)) throw Object.assign(new Error('dup'), { code: 'P2002' });
       const user = { id: `u${users.length}`, ...data };
@@ -29,6 +32,40 @@ export function memoryStore() {
       change(room);
       rooms.set(id, room);
       return structuredClone(room);
+    },
+    startMatch: async (id, { facility, check }) => {
+      const room = structuredClone(rooms.get(id));
+      check(room);
+      const match = { id: `m${matches.length}`, roomId: id, facilityId: facility.id, status: 'RUNNING', endedAt: null, events: [] };
+      matches.push(match);
+      room.status = 'STARTED';
+      room.expiresAt = null;
+      rooms.set(id, room);
+      return { room: structuredClone(room), matchId: match.id };
+    },
+    endMatch: async (matchId, { status, endedAt = new Date() }) => {
+      const match = matches.find((m) => m.id === matchId);
+      Object.assign(match, { status, endedAt });
+      rooms.get(match.roomId).status = 'COMPLETED';
+    },
+    addMatchEvent: async (matchId, event) => {
+      matches.find((m) => m.id === matchId).events.push(event);
+    },
+    abandonOrphans: async () => {
+      const running = matches.filter((m) => ['RUNNING', 'PAUSED'].includes(m.status));
+      for (const m of running) {
+        m.status = 'ABANDONED';
+        rooms.get(m.roomId).status = 'COMPLETED';
+      }
+      return running.length;
+    },
+    deleteExpired: async (now = new Date()) => {
+      let removedSessions = 0, removedRooms = 0;
+      for (const [hash, s] of sessions) if (s.expiresAt < now) { sessions.delete(hash); removedSessions += 1; }
+      for (const [id, r] of rooms) {
+        if (r.expiresAt && r.expiresAt < now && !matches.some((m) => m.roomId === id)) { rooms.delete(id); removedRooms += 1; }
+      }
+      return { sessions: removedSessions, rooms: removedRooms };
     },
   };
 }

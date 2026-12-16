@@ -1,8 +1,9 @@
 import { Server } from 'socket.io';
 import { ErrorCode, EVENTS, RATE_LIMITS, socketSchemas } from '@signal-lost/shared';
 import { RoomError } from '../modules/rooms/rooms.js';
+import { createSessions } from '../modules/sessions/sessions.js';
 
-export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs }) {
+export function createGateway(httpServer, { auth, rooms, store, maps, origin, limit, graceMs }) {
   const io = new Server(httpServer, {
     maxHttpBufferSize: 32 * 1024,
     allowRequest: (req, done) => done(null, req.headers.origin === origin),
@@ -10,6 +11,16 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
   const seen = new Map(); // userId -> Map(requestId -> promise of the first answer)
   const timers = new Map();
   const online = (userId) => io.sockets.adapter.rooms.has(`user:${userId}`);
+
+  const out = {
+    online,
+    toUser: (userId, event, payload) => io.to(`user:${userId}`).emit(event, payload),
+    toSocket: (socketId, event, payload) => io.to(socketId).emit(event, payload),
+  };
+  const sessions = createSessions({ store, rooms, maps, out, graceMs });
+  const busy = (user) => {
+    if (sessions.has(user.id)) throw new RoomError('ALREADY_IN_MATCH', 'You are in a match. Leave it first.');
+  };
 
   const view = (room) => ({
     roomId: room.id, code: room.code, status: room.status, hostId: room.hostId,
@@ -37,6 +48,7 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
 
   const handlers = {
     [EVENTS.ROOM_CREATE]: async (socket, user, { preferredRole }) => {
+      busy(user);
       const { room, left } = await rooms.create(user, preferredRole);
       exit(user, left);
       enter(user.id, room.id);
@@ -45,6 +57,7 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
       return view(room);
     },
     [EVENTS.ROOM_JOIN]: async (_socket, user, { code }) => {
+      busy(user);
       const { room, left } = await rooms.join(user, code);
       exit(user, left);
       io.to(`room:${room.id}`).emit(EVENTS.ROOM_PLAYER_JOINED, { userId: user.id, username: user.username });
@@ -53,11 +66,16 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
       return view(room);
     },
     [EVENTS.ROOM_LEAVE]: async (_socket, user) => {
+      // Leaving during a match ends it for both players.
+      if (sessions.has(user.id)) return sessions.leave(user.id).then(() => null);
       exit(user, await rooms.leave(user.id));
       return null;
     },
     [EVENTS.PLAYER_SELECT_ROLE]: async (_socket, user, { role }) => publish(await rooms.selectRole(user.id, role)) && null,
     [EVENTS.PLAYER_READY]: async (_socket, user, { ready }) => publish(await rooms.ready(user.id, ready)) && null,
+    [EVENTS.GAME_START]: async (_socket, user) => sessions.start(user).then(() => null),
+    [EVENTS.PLAYER_FLASHLIGHT]: async (_socket, user, { on }) => sessions.flashlight(user.id, on),
+    [EVENTS.SESSION_RESUME]: async (socket, user, { matchId }) => sessions.resume(user.id, socket.id, matchId),
   };
 
   async function run(socket, event, payload) {
@@ -74,7 +92,8 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
     if (!limit(`all:${user.id}`, { max: 30, windowMs: 10000 }) || (RATE_LIMITS[event] && !limit(`${event}:${user.id}`, RATE_LIMITS[event]))) {
       return error(ErrorCode.RATE_LIMITED, 'Too many requests. Wait a moment.');
     }
-    const answer = handlers[event](socket, user, parsed.data)
+    const answer = Promise.resolve()
+      .then(() => handlers[event](socket, user, parsed.data))
       .then((data) => ({ ok: true, requestId, data: data ?? null }))
       .catch((e) => {
         if (e instanceof RoomError) return error(e.code, e.message);
@@ -90,14 +109,22 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
     const { user, tokenHash } = socket.data;
     socket.join([`user:${user.id}`, `session:${tokenHash}`]);
     clearTimeout(timers.get(user.id));
+    sessions.reconnect(user.id);
     for (const event of Object.keys(handlers)) {
       socket.on(event, async (payload, ack) => {
         const answer = await run(socket, event, payload);
         if (typeof ack === 'function') ack(answer);
       });
     }
+    // Movement has its own path: it is sent 20 times a second, has no answer and must be cheap to ignore.
+    socket.on(EVENTS.PLAYER_INPUT, (payload) => {
+      if (socket.data.expiresAt < new Date() || !limit(`input:${user.id}`, RATE_LIMITS[EVENTS.PLAYER_INPUT])) return;
+      const parsed = socketSchemas[EVENTS.PLAYER_INPUT].safeParse(payload);
+      if (parsed.success) sessions.input(user.id, socket.id, parsed.data);
+    });
     socket.on('disconnect', async () => {
       if (online(user.id)) return;
+      if (sessions.has(user.id)) return sessions.disconnect(user.id);
       try {
         const room = await rooms.find(user.id);
         if (!room) return;
@@ -122,5 +149,5 @@ export function createGateway(httpServer, { auth, rooms, origin, limit, graceMs 
     }
   });
 
-  return io;
+  return { io, sessions };
 }

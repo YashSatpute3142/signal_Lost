@@ -43,5 +43,45 @@ export function createPrismaStore(db = new PrismaClient()) {
       await tx.gameRoom.update({ where: { id: roomId }, data: { status: room.status, hostId: room.hostId, expiresAt: room.expiresAt } });
       return room;
     }),
+
+    // Starts the match in one transaction: checks the room, makes the Match and its two players, marks the room STARTED.
+    startMatch: (roomId, { facility, check }) => db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM \`GameRoom\` WHERE id = ${roomId} FOR UPDATE`;
+      const room = toRoom(await tx.gameRoom.findUnique({ where: { id: roomId }, include }));
+      check(room);
+      await tx.facility.upsert({
+        where: { id: facility.id },
+        update: { name: facility.name, version: facility.version },
+        create: { id: facility.id, name: facility.name, version: facility.version },
+      });
+      const match = await tx.match.create({
+        data: { roomId, facilityId: facility.id, players: { create: room.players.map((p) => ({ userId: p.userId, role: p.role })) } },
+      });
+      await tx.gameRoom.update({ where: { id: roomId }, data: { status: 'STARTED', expiresAt: null } });
+      return { room: { ...room, status: 'STARTED', expiresAt: null }, matchId: match.id };
+    }),
+    endMatch: (matchId, { status, endedAt = new Date() }) => db.$transaction(async (tx) => {
+      const match = await tx.match.update({ where: { id: matchId }, data: { status, endedAt } });
+      await tx.gameRoom.update({ where: { id: match.roomId }, data: { status: 'COMPLETED' } });
+    }),
+    addMatchEvent: (matchId, { eventType, actorId = null, payload = {} }) => db.matchEvent.create({ data: { matchId, eventType, actorId, payload } }),
+
+    // After a server restart nothing is running in memory, so matches still marked RUNNING or PAUSED are closed.
+    abandonOrphans: async (now = new Date()) => {
+      const matches = await db.match.findMany({ where: { status: { in: ['RUNNING', 'PAUSED'] } }, select: { id: true, roomId: true } });
+      if (matches.length === 0) return 0;
+      await db.$transaction([
+        db.match.updateMany({ where: { id: { in: matches.map((m) => m.id) } }, data: { status: 'ABANDONED', endedAt: now } }),
+        db.gameRoom.updateMany({ where: { id: { in: matches.map((m) => m.roomId) } }, data: { status: 'COMPLETED' } }),
+      ]);
+      return matches.length;
+    },
+
+    // Rooms that became a match are kept as history. Everything else past its expiry goes.
+    deleteExpired: async (now = new Date()) => {
+      const sessions = await db.session.deleteMany({ where: { expiresAt: { lt: now } } });
+      const rooms = await db.gameRoom.deleteMany({ where: { expiresAt: { lt: now }, match: { is: null } } });
+      return { sessions: sessions.count, rooms: rooms.count };
+    },
   };
 }

@@ -87,4 +87,17 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 - player:select-role with a taken role swaps both roles if the other player is not ready; otherwise ROLE_TAKEN.
 - A disconnected player is set to not ready and removed from the lobby after 60 s.
 - Rooms expire 2 hours after the last lobby change.
-- game:start is not built yet (Chat 5).
+- The swap rule was approved by the owner in Chat 5.
+
+## Match behaviour (Chat 5)
+- **game:start** (host only, room READY): creates the Match and both MatchPlayer rows, sets the room STARTED, then sends `game:started { matchId, role }` to each player and `room:updated` with status STARTED. Not the host: error FORBIDDEN. Not both ready: NOT_READY.
+- **Resume flow.** On `game:started` the client sends `session:resume { requestId, matchId }`. The server answers with `session:restored` (a full snapshot for that role) to that socket. The server also sends `game:started` again whenever a player with a running match connects, so a refresh or a network drop always ends in a fresh snapshot.
+- **session:restored, Explorer:** the Explorer `player:state` fields plus `role` and `matchId`. **Operator:** the Operator `player:state` fields plus `role`, `matchId` and `map: { id, name, version, tiles, rooms, doors: [{id,x,y,state}] }`. Objects and cameras are not in the Operator map yet (Chat 6 decides).
+- **player:input** has no acknowledgement. The server uses at most one input per tick (20 per second), keeps at most 8 waiting and drops the rest. `sequence` must be higher than the last one received, otherwise the input is ignored. A payload with extra fields (for example a position) is ignored. Only the Explorer's most recent socket (the last one to send session:resume) is listened to. A direction of (0, 0) is never queued: standing still sends nothing.
+- **player:state to the Explorer** is sent only when an input was used or something changed (flashlight), and carries `sequence`, the last input the server used. The client replays the inputs after that number on top of the server position (prediction and correction). **To the Operator** it is sent only when the Explorer moved or changed.
+- **player:flashlight** { requestId, on }: Explorer only (FORBIDDEN_ROLE for the Operator). The change arrives in the next player:state.
+- **Disconnects.** When a player's last socket closes, the match pauses (no movement for anyone) and `room:updated` (status STARTED) shows `connected: false` for them. They have 60 seconds (`GAME.RECONNECT_GRACE_MS`). If they return, the match continues. If not, it ends: `game:ended { outcome: ABANDONED, ... }` to both players, the Match becomes ABANDONED and the room COMPLETED.
+- **room:leave during a match** ends the match for both players the same way (outcome ABANDONED).
+- **room:create and room:join while in a match** are refused with ALREADY_IN_MATCH.
+- Extra error codes used so far (strings, not yet in the shared enum): ALREADY_EXISTS, FORBIDDEN, SERVER_ERROR, ALREADY_IN_MATCH.
+- Match events saved to MatchEvent: MATCH_STARTED, PLAYER_DISCONNECTED, PLAYER_RECONNECTED, MATCH_ABANDONED.

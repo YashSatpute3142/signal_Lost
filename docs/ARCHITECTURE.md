@@ -10,3 +10,19 @@
 - Each role gets its own payload. Real maps stay in `apps/server/src/game/maps/`.
 - Active match state is in server memory; meaningful events and results go to MySQL.
 - ES modules only. Redis only when more than one server is needed.
+
+## Real-time match (Chat 5)
+```
+Browser ──player:input (20/s, only while moving)──▶ gateway ──▶ sessions (input queue, 1 per tick)
+                                                                  │
+                                       loop (every 50 ms) ──▶ advance(): game-core movePlayer
+                                                                  │
+Explorer ◀── player:state (own view only) ───────────────────────┤
+Operator ◀── player:state (Explorer position only) ──────────────┘
+```
+- `modules/sessions/sessions.js` owns every running match: state, input queues, pause and the 60 s return window.
+- `game/engine/loop.js` is one drift-correcting loop for all matches; it only runs while a match exists.
+- `game/engine/simulate.js` advances one tick; `game/state/match-state.js` builds what each role may see. Neither touches sockets or the database.
+- The Explorer's browser predicts its own movement with the same game-core rules, using only the tiles the server sent (`game/known-map.js`, `game/prediction.js`). The server's answer carries `sequence`, so the browser keeps the inputs the server has not used yet and replays them. Differences smaller than 0.02 tiles are ignored; larger ones fade out over about 80 ms; 1.5 tiles or more snap.
+- Live data is kept outside React state (`live` in `socket/session.js`), so the page does not re-render 20 times a second.
+- Measured on the Linux test machine for one match: a tick (move, build both views, convert to JSON) takes a median of 0.01 ms and 0.32 ms at the 99th percentile; the very first tick took 12 ms while the code warmed up. An Explorer update is about 1.7 KB, so about 34 KB per second while walking and nothing while standing still. `sessions.stats()` reports `lastTickMs` and `maxTickMs` for the live server.

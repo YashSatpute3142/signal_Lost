@@ -2,7 +2,14 @@ import { io } from 'socket.io-client';
 import { create } from 'zustand';
 import { EVENTS } from '@signal-lost/shared';
 
-export const useSession = create(() => ({ user: null, checked: false, serverUp: false, room: null, connected: false, error: '' }));
+export const useSession = create(() => ({
+  user: null, checked: false, serverUp: false, room: null, connected: false, error: '',
+  match: null, // { matchId, role } while a match is running
+  matchRoom: null, // the match's players and who is connected
+  ended: null, // the game:ended result, until the player leaves the result screen
+}));
+// Fast data lives outside React state: movement arrives 20 times a second.
+export const live = { restored: null, latest: null, listener: null };
 const set = useSession.setState;
 let socket;
 
@@ -22,8 +29,38 @@ export function signedIn(user) {
   socket.on('connect', () => set({ connected: true, room: null, error: '' }));
   socket.on('disconnect', () => set({ connected: false }));
   socket.on('connect_error', (e) => set(e.message === 'UNAUTHENTICATED' ? { user: null } : { error: 'Cannot reach the server.' }));
-  socket.on(EVENTS.ROOM_UPDATED, (room) => set({ room }));
+  socket.on(EVENTS.ROOM_UPDATED, (room) => {
+    if (room.status === 'STARTED') set({ matchRoom: room });
+    else if (room.status === 'COMPLETED' || room.status === 'CLOSED') set({ room: null, matchRoom: null });
+    else set({ room });
+  });
+  // The server says this on a new match and again whenever we come back: ask for a full snapshot.
+  socket.on(EVENTS.GAME_STARTED, (match) => {
+    live.restored = null;
+    live.latest = null;
+    set({ match, ended: null, room: null });
+    send(EVENTS.SESSION_RESUME, { matchId: match.matchId });
+  });
+  socket.on(EVENTS.SESSION_RESTORED, (snapshot) => {
+    live.restored = snapshot;
+    live.latest = null;
+    live.listener?.('restored', snapshot);
+  });
+  socket.on(EVENTS.PLAYER_STATE, (state) => {
+    live.latest = state;
+    live.listener?.('state', state);
+  });
+  socket.on(EVENTS.GAME_ENDED, (ended) => {
+    live.restored = null;
+    live.latest = null;
+    set({ ended, match: null, matchRoom: null, room: null });
+  });
 }
+
+export const clearEnded = () => set({ ended: null });
+
+// Movement is "volatile": if the connection is down it is dropped, never queued up for later.
+export const sendInput = (input) => socket?.volatile.emit(EVENTS.PLAYER_INPUT, input);
 
 export async function start() {
   const health = await api('health');
@@ -37,7 +74,7 @@ export async function signOut() {
   const result = await api('auth/logout', {});
   if (!result.ok) return set({ error: result.error.message });
   socket?.disconnect();
-  set({ user: null, room: null, connected: false });
+  set({ user: null, room: null, match: null, matchRoom: null, ended: null, connected: false });
 }
 
 export async function send(event, data = {}) {
