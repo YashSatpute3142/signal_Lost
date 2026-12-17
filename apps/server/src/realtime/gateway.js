@@ -75,6 +75,10 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
     [EVENTS.PLAYER_READY]: async (_socket, user, { ready }) => publish(await rooms.ready(user.id, ready)) && null,
     [EVENTS.GAME_START]: async (_socket, user) => sessions.start(user).then(() => null),
     [EVENTS.PLAYER_FLASHLIGHT]: async (_socket, user, { on }) => sessions.flashlight(user.id, on),
+    [EVENTS.INTERACTION_REQUEST]: async (_socket, user, { objectId }) => sessions.interact(user.id, objectId),
+    [EVENTS.DOOR_UNLOCK_REQUEST]: async (_socket, user, { doorId }) => sessions.requestUnlock(user.id, doorId),
+    [EVENTS.DOOR_UNLOCK]: async (_socket, user, { doorId }) => sessions.unlock(user.id, doorId),
+    [EVENTS.CAMERA_REQUEST]: async (socket, user, { cameraId }) => sessions.camera(user.id, socket.id, cameraId),
     [EVENTS.SESSION_RESUME]: async (socket, user, { matchId }) => sessions.resume(user.id, socket.id, matchId),
   };
 

@@ -33,6 +33,7 @@ RoomState: `{ roomId, code, status, hostId, players: [{ userId, username, role, 
 | interaction:cancel | Explorer | { requestId } (released E) |
 | interaction:result | server to Explorer | { objectId, result, progress? } |
 | door:unlock-request | Explorer | { requestId, doorId } |
+| door:unlock-request | server to Operator of the same match | { doorId } |
 | door:unlock | Operator | { requestId, doorId } |
 | door:updated | server, only to those allowed to see it | { doorId, state: LOCKED, CLOSED or OPEN } |
 | camera:request | Operator | { requestId, cameraId } |
@@ -45,7 +46,7 @@ RoomState: `{ roomId, code, status, hostId, players: [{ userId, username, role, 
 
 ## Views (never mixed)
 Explorer player:state:
-`{ sequence, tick, position, health, battery, flashlight, inventory, signal, visibleTiles: [{x,y,type}], visibleObjects: [{id,type,x,y}] }`
+`{ sequence, tick, position, health, battery, flashlight, inventory, signal, visibleTiles: [{x,y,type}], visibleObjects: [{id,type,x,y}], roomId, discoveredRooms: [{id,name}] }`
 
 Operator player:state:
 `{ tick, explorer: { position, health, alive, roomId }, signal }`
@@ -92,7 +93,7 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 ## Match behaviour (Chat 5)
 - **game:start** (host only, room READY): creates the Match and both MatchPlayer rows, sets the room STARTED, then sends `game:started { matchId, role }` to each player and `room:updated` with status STARTED. Not the host: error FORBIDDEN. Not both ready: NOT_READY.
 - **Resume flow.** On `game:started` the client sends `session:resume { requestId, matchId }`. The server answers with `session:restored` (a full snapshot for that role) to that socket. The server also sends `game:started` again whenever a player with a running match connects, so a refresh or a network drop always ends in a fresh snapshot.
-- **session:restored, Explorer:** the Explorer `player:state` fields plus `role` and `matchId`. **Operator:** the Operator `player:state` fields plus `role`, `matchId` and `map: { id, name, version, tiles, rooms, doors: [{id,x,y,state}] }`. Objects and cameras are not in the Operator map yet (Chat 6 decides).
+- **session:restored, Explorer:** the Explorer `player:state` fields plus `role` and `matchId`. **Operator:** the Operator `player:state` fields plus `role`, `matchId` and `map: { id, name, version, tiles, rooms, doors: [{id,x,y,state}] }`. See Chat 6 below for cameras.
 - **player:input** has no acknowledgement. The server uses at most one input per tick (20 per second), keeps at most 8 waiting and drops the rest. `sequence` must be higher than the last one received, otherwise the input is ignored. A payload with extra fields (for example a position) is ignored. Only the Explorer's most recent socket (the last one to send session:resume) is listened to. A direction of (0, 0) is never queued: standing still sends nothing.
 - **player:state to the Explorer** is sent only when an input was used or something changed (flashlight), and carries `sequence`, the last input the server used. The client replays the inputs after that number on top of the server position (prediction and correction). **To the Operator** it is sent only when the Explorer moved or changed.
 - **player:flashlight** { requestId, on }: Explorer only (FORBIDDEN_ROLE for the Operator). The change arrives in the next player:state.
@@ -101,3 +102,13 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 - **room:create and room:join while in a match** are refused with ALREADY_IN_MATCH.
 - Extra error codes used so far (strings, not yet in the shared enum): ALREADY_EXISTS, FORBIDDEN, SERVER_ERROR, ALREADY_IN_MATCH.
 - Match events saved to MatchEvent: MATCH_STARTED, PLAYER_DISCONNECTED, PLAYER_RECONNECTED, MATCH_ABANDONED.
+
+## Match behaviour (Chat 6)
+- **interaction:request** { objectId }: Explorer only. The object must be visible now and within 1.6 tiles, otherwise OUT_OF_RANGE (the same answer for unknown ids). A door toggles OPEN/CLOSED; a door cannot close while the Explorer is in the doorway. The access card is picked up. Result: `interaction:result { objectId, result: OPEN | CLOSED | LOCKED | PICKED_UP }`. interaction:cancel is not used yet (hold actions come in Chat 8).
+- **door:unlock-request** { doorId }: Explorer only, for a locked electronic door they have seen. Forwarded to the Operator. Pending requests are kept until the door is unlocked.
+- **door:unlock** { doorId }: Operator only, electronic doors only. CARD_REQUIRED until the Explorer has the card. The door becomes CLOSED. Sends door:updated and facility:updated; the Explorer gets door:updated only if the door is visible to them.
+- **camera:request** { cameraId }: Operator only. Answers with camera:feed to that socket, and again whenever something changes, until another camera is chosen or the Operator disconnects. `entities` are {id,type,x,y}; type EXPLORER, DOOR or an object type, only when in the camera's sight.
+- **facility:updated:** `{ power, alarm, doors: [{id,x,y,electronic,state}], cameras: [{id,online}] }`. Power is true and alarm false until Chat 8.
+- **session:restored, Explorer:** adds `exploredTiles: [{x,y,type}]`, each tile as last seen.
+- **session:restored, Operator:** `map.doors` adds `electronic`; adds `map.cameras: [{id,name,x,y}]` and `unlockRequests: [doorId]`. No items or hazards.
+- New match events: ITEM_COLLECTED, DOOR_UNLOCKED.

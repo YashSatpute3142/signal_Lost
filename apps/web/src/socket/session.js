@@ -7,6 +7,7 @@ export const useSession = create(() => ({
   match: null, // { matchId, role } while a match is running
   matchRoom: null, // the match's players and who is connected
   ended: null, // the game:ended result, until the player leaves the result screen
+  doors: [], requests: [], feed: null, // Operator: door states, unlock requests, the camera being watched
 }));
 // Fast data lives outside React state: movement arrives 20 times a second.
 export const live = { restored: null, latest: null, listener: null };
@@ -41,7 +42,11 @@ export function signedIn(user) {
     set({ match, ended: null, room: null });
     send(EVENTS.SESSION_RESUME, { matchId: match.matchId });
   });
+  socket.on(EVENTS.DOOR_UNLOCK_REQUEST, ({ doorId }) => set((s) => ({ requests: [...new Set([...s.requests, doorId])] })));
+  socket.on(EVENTS.FACILITY_UPDATED, ({ doors }) => set((s) => ({ doors, requests: s.requests.filter((id) => doors.find((d) => d.id === id)?.state === 'LOCKED') })));
+  socket.on(EVENTS.CAMERA_FEED, (feed) => set({ feed }));
   socket.on(EVENTS.SESSION_RESTORED, (snapshot) => {
+    set({ doors: snapshot.map?.doors ?? [], requests: snapshot.unlockRequests ?? [], feed: null });
     live.restored = snapshot;
     live.latest = null;
     live.listener?.('restored', snapshot);

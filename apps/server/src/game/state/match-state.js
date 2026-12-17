@@ -22,21 +22,29 @@ export function createMatchState(map) {
       sequence: 0, // the last input the server has used
     },
     viewCache: null,
+    explored: new Map(), // "x,y" -> the tile as the Explorer last saw it
+    visitedRooms: new Set(),
+    unlockRequests: new Set(),
   };
 }
 
 // The line of sight only changes when the Explorer enters a new tile, so we reuse it until then.
-function viewOf(map, state) {
+export function viewOf(map, state) {
   const { position, flashlight, battery, collectedIds } = state.explorer;
   const radius = getVisionRadius({ flashlightOn: flashlight, battery });
   const key = [Math.floor(position.x), Math.floor(position.y), radius, state.doorVersion, collectedIds.length].join(',');
   if (state.viewCache?.key !== key) {
     state.viewCache = { key, view: getExplorerView({ map, doorStates: state.doorStates, position, radius, collectedIds }) };
+    for (const tile of state.viewCache.view.visibleTiles) state.explored.set(`${tile.x},${tile.y}`, tile);
+    const room = getRoomAt(map, position);
+    if (room) state.visitedRooms.add(room);
   }
   return state.viewCache.view;
 }
 
-// What the Explorer may know: their own body and the tiles they can see. Never the map.
+const named = (map, id) => ({ id, name: map.rooms.find((r) => r.id === id).name });
+
+// What the Explorer may know: their own body, the tiles they can see and the rooms they entered. Never the map.
 export function explorerPayload(map, state) {
   const e = state.explorer;
   const { visibleTiles, visibleObjects } = viewOf(map, state);
@@ -51,7 +59,16 @@ export function explorerPayload(map, state) {
     signal: state.signal,
     visibleTiles,
     visibleObjects,
+    roomId: getRoomAt(map, e.position),
+    discoveredRooms: [...state.visitedRooms].map((id) => named(map, id)),
   };
+}
+
+export const doorList = (map, state) => map.doors.map(({ id, x, y, electronic }) => ({ id, x, y, electronic, state: state.doorStates[id] }));
+
+// What the Operator may know about the facility's systems. Power and alarm change in Chat 8.
+export function facilityPayload(map, state) {
+  return { power: true, alarm: false, doors: doorList(map, state), cameras: map.cameras.map(({ id }) => ({ id, online: true })) };
 }
 
 // What the Operator may know about the Explorer.
@@ -64,7 +81,7 @@ export function operatorPayload(map, state) {
   };
 }
 
-// The Operator may see the facility layout. Objects and cameras are left out until Chat 6 decides what the Operator sees.
+// The Operator may see the layout, doors and camera positions. Items and hazards are only visible through cameras.
 function operatorMap(map, state) {
   return {
     id: map.id,
@@ -72,12 +89,16 @@ function operatorMap(map, state) {
     version: map.version,
     tiles: map.tiles,
     rooms: map.rooms,
-    doors: map.doors.map(({ id, x, y }) => ({ id, x, y, state: state.doorStates[id] })),
+    doors: doorList(map, state),
+    cameras: map.cameras.map(({ id, name, x, y }) => ({ id, name, x, y })),
   };
 }
 
 // A full snapshot for one role, sent when a player joins or comes back.
 export function restoredPayload(role, matchId, map, state) {
-  if (role === PlayerRole.EXPLORER) return { role, matchId, ...explorerPayload(map, state) };
-  return { role, matchId, ...operatorPayload(map, state), map: operatorMap(map, state) };
+  if (role === PlayerRole.EXPLORER) {
+    const current = explorerPayload(map, state); // first, so the current view is in the history
+    return { role, matchId, ...current, exploredTiles: [...state.explored.values()] };
+  }
+  return { role, matchId, ...operatorPayload(map, state), map: operatorMap(map, state), unlockRequests: [...state.unlockRequests] };
 }

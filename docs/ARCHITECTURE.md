@@ -26,3 +26,8 @@ Operator ◀── player:state (Explorer position only) ───────�
 - The Explorer's browser predicts its own movement with the same game-core rules, using only the tiles the server sent (`game/known-map.js`, `game/prediction.js`). The server's answer carries `sequence`, so the browser keeps the inputs the server has not used yet and replays them. Differences smaller than 0.02 tiles are ignored; larger ones fade out over about 80 ms; 1.5 tiles or more snap.
 - Live data is kept outside React state (`live` in `socket/session.js`), so the page does not re-render 20 times a second.
 - Measured on the Linux test machine for one match: a tick (move, build both views, convert to JSON) takes a median of 0.01 ms and 0.32 ms at the 99th percentile; the very first tick took 12 ms while the code warmed up. An Explorer update is about 1.7 KB, so about 34 KB per second while walking and nothing while standing still. `sessions.stats()` reports `lastTickMs` and `maxTickMs` for the live server.
+
+## Chat 6
+- Rules for doors and the card are in `apps/server/src/game/systems/doors.js`; camera pictures in `cameras.js`. Both only change or read match state.
+- Screens: `apps/web/src/features/explorer` and `features/operator`; shared parts in `apps/web/src/game/match-ui.jsx`.
+- Explored tiles, visited rooms and unlock requests live in match memory, so they end with the match or a server restart.

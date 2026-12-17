@@ -1,7 +1,9 @@
 import { ErrorCode, EVENTS, GAME, PlayerRole } from '@signal-lost/shared';
 import { createLoop } from '../../game/engine/loop.js';
 import { advance } from '../../game/engine/simulate.js';
-import { createMatchState, explorerPayload, operatorPayload, restoredPayload } from '../../game/state/match-state.js';
+import { cameraFeed } from '../../game/systems/cameras.js';
+import { interact, requestUnlock, unlock } from '../../game/systems/doors.js';
+import { createMatchState, explorerPayload, facilityPayload, operatorPayload, restoredPayload } from '../../game/state/match-state.js';
 import { RoomError } from '../rooms/rooms.js';
 
 export const FACILITY_ID = 'forgotten-laboratory';
@@ -42,6 +44,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         const explorer = explorerOf(session);
         const { processed, moved } = advance(session.map, session.state, explorer.queue.shift());
         if (processed || moved || session.dirty) publish(session, moved || session.dirty);
+        if (moved || session.dirty) sendFeed(session);
         session.dirty = false;
       } catch (e) {
         console.error(e);
@@ -61,7 +64,37 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     }
   }
 
+  const operatorOf = (session) => session.players.find((p) => p.role === PlayerRole.OPERATOR);
+
+  // The camera the Operator is watching is refreshed whenever something changed.
+  function sendFeed(session) {
+    const operator = operatorOf(session);
+    if (operator.connected && operator.watching) out.toSocket(operator.socketId, EVENTS.CAMERA_FEED, cameraFeed(session.map, session.state, operator.watching));
+  }
+
+  // The running match of this user, but only if they have the role the action needs.
+  function acting(userId, role) {
+    const session = byUser.get(userId);
+    if (!session || session.status !== 'RUNNING') throw new RoomError(ErrorCode.MATCH_NOT_RUNNING, 'The match is not running.');
+    if (playerOf(session, userId).role !== role) throw new RoomError(ErrorCode.FORBIDDEN_ROLE, 'Your role cannot do that.');
+    return session;
+  }
+
+  // Tells the Operator about a door, and the Explorer only if they can see it right now.
+  function doorChanged(session, doorId) {
+    const update = { doorId, state: session.state.doorStates[doorId] };
+    const operator = operatorOf(session);
+    if (operator.connected) {
+      out.toUser(operator.userId, EVENTS.DOOR_UPDATED, update);
+      out.toUser(operator.userId, EVENTS.FACILITY_UPDATED, facilityPayload(session.map, session.state));
+    }
+    const explorer = explorerOf(session);
+    if (explorerPayload(session.map, session.state).visibleObjects.some((o) => o.id === doorId)) out.toUser(explorer.userId, EVENTS.DOOR_UPDATED, update);
+    session.dirty = true;
+  }
+
   function markOffline(session, player) {
+    player.watching = null;
     player.connected = false;
     player.socketId = null;
     player.queue.length = 0;
@@ -114,7 +147,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         ended: false,
         players: room.players.map((p) => ({
           userId: p.userId, username: p.username, role: p.role,
-          connected: true, socketId: null, queue: [], lastSeq: 0, timer: null,
+          connected: true, socketId: null, queue: [], lastSeq: 0, timer: null, watching: null,
         })),
       };
       byMatch.set(matchId, session);
@@ -156,6 +189,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       if (!session || session.matchId !== matchId) throw new RoomError(ErrorCode.MATCH_NOT_RUNNING, 'That match is not running.');
       const player = playerOf(session, userId);
       player.socketId = socketId;
+      player.watching = null;
       player.queue.length = 0;
       player.lastSeq = session.state.explorer.sequence;
       out.toSocket(socketId, EVENTS.SESSION_RESTORED, restoredPayload(player.role, session.matchId, session.map, session.state));
@@ -183,6 +217,39 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       if (explorer.flashlight === next) return;
       explorer.flashlight = next;
       session.dirty = true;
+    },
+
+    interact(userId, objectId) {
+      const session = acting(userId, PlayerRole.EXPLORER);
+      const { doorId, ...result } = interact(session.map, session.state, objectId);
+      out.toUser(userId, EVENTS.INTERACTION_RESULT, result);
+      if (doorId) doorChanged(session, doorId);
+      else if (result.result === 'PICKED_UP') {
+        session.dirty = true;
+        record(session, 'ITEM_COLLECTED', userId, { objectId });
+      }
+    },
+
+    requestUnlock(userId, doorId) {
+      const session = acting(userId, PlayerRole.EXPLORER);
+      requestUnlock(session.map, session.state, doorId);
+      out.toUser(operatorOf(session).userId, EVENTS.DOOR_UNLOCK_REQUEST, { doorId });
+    },
+
+    unlock(userId, doorId) {
+      const session = acting(userId, PlayerRole.OPERATOR);
+      if (!unlock(session.map, session.state, doorId)) return;
+      doorChanged(session, doorId);
+      record(session, 'DOOR_UNLOCKED', userId, { doorId });
+    },
+
+    camera(userId, socketId, cameraId) {
+      const session = acting(userId, PlayerRole.OPERATOR);
+      const feed = cameraFeed(session.map, session.state, cameraId);
+      const operator = operatorOf(session);
+      operator.socketId = socketId;
+      operator.watching = cameraId;
+      out.toSocket(socketId, EVENTS.CAMERA_FEED, feed);
     },
 
     async leave(userId) {

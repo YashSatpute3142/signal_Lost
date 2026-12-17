@@ -94,7 +94,7 @@ function drawSoftEdges(ctx, fade, ox, oy) {
 }
 
 // Draws only what the view contains (plus tiles still fading out), so it never needs the map.
-export function renderScene(ctx, { view, fade, position, camera, radius, facing, step, scale = 1 }) {
+export function renderScene(ctx, { view, fade, memory, position, camera, radius, facing, step, scale = 1 }) {
   const { RENDER_WIDTH: W, RENDER_HEIGHT: H } = GAME;
   // Snap camera and player to the same screen-pixel grid so they never jitter apart.
   const snap = (v) => Math.round(v * scale) / scale;
@@ -115,4 +115,28 @@ export function renderScene(ctx, { view, fade, position, camera, radius, facing,
   light.addColorStop(0.6, 'rgba(7,9,8,0.2)');
   light.addColorStop(1, 'rgba(7,9,8,0.97)');
   box(ctx, light, 0, 0, W, H);
+  // Explored places stay faintly visible. "lighten" never darkens what the flashlight shows.
+  ctx.globalCompositeOperation = 'lighten';
+  ctx.globalAlpha = 0.6;
+  for (const t of memory?.values() ?? []) {
+    const x = ox + t.x * T;
+    const y = oy + t.y * T;
+    if (x > -T && y > -T && x < W && y < H) drawTile(ctx, t, x, y, false);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+// One camera picture: only the tiles and things the server said this camera sees.
+export function renderFeed(ctx, { tiles, entities }, camera) {
+  const size = ctx.canvas.width;
+  box(ctx, OUT, 0, 0, size, size);
+  const ox = size / 2 - (camera.x + 0.5) * T;
+  const oy = size / 2 - (camera.y + 0.5) * T;
+  const floor = new Set(tiles.filter((t) => t.type !== 'WALL').map((t) => `${t.x},${t.y}`));
+  for (const t of tiles) drawTile(ctx, t, ox + t.x * T, oy + t.y * T, floor.has(`${t.x},${t.y + 1}`));
+  for (const e of entities) {
+    if (e.type === 'EXPLORER') drawExplorer(ctx, ox + e.x * T, oy + e.y * T, { x: 0, y: 1 }, 0);
+    else OBJECTS[e.type]?.(ctx, ox + e.x * T, oy + e.y * T);
+  }
 }
