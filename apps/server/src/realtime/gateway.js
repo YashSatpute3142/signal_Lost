@@ -3,7 +3,7 @@ import { ErrorCode, EVENTS, RATE_LIMITS, socketSchemas } from '@signal-lost/shar
 import { RoomError } from '../modules/rooms/rooms.js';
 import { createSessions } from '../modules/sessions/sessions.js';
 
-export function createGateway(httpServer, { auth, rooms, store, maps, origin, limit, graceMs }) {
+export function createGateway(httpServer, { auth, rooms, store, maps, origin, limit, graceMs, testSignal, iceServers }) {
   const io = new Server(httpServer, {
     maxHttpBufferSize: 32 * 1024,
     allowRequest: (req, done) => done(null, req.headers.origin === origin),
@@ -17,7 +17,7 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
     toUser: (userId, event, payload) => io.to(`user:${userId}`).emit(event, payload),
     toSocket: (socketId, event, payload) => io.to(socketId).emit(event, payload),
   };
-  const sessions = createSessions({ store, rooms, maps, out, graceMs });
+  const sessions = createSessions({ store, rooms, maps, out, graceMs, testSignal, iceServers });
   const busy = (user) => {
     if (sessions.has(user.id)) throw new RoomError('ALREADY_IN_MATCH', 'You are in a match. Leave it first.');
   };
@@ -80,7 +80,19 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
     [EVENTS.DOOR_UNLOCK]: async (_socket, user, { doorId }) => sessions.unlock(user.id, doorId),
     [EVENTS.CAMERA_REQUEST]: async (socket, user, { cameraId }) => sessions.camera(user.id, socket.id, cameraId),
     [EVENTS.SESSION_RESUME]: async (socket, user, { matchId }) => sessions.resume(user.id, socket.id, matchId),
+    [EVENTS.RADIO_SEND]: async (_socket, user, { content }) => sessions.radio(user.id, content),
+    [EVENTS.RADIO_ACK]: async (_socket, user, { messageId }) => sessions.radioAck(user.id, messageId),
+    [EVENTS.SIGNAL_SEND]: async (_socket, user, { type }) => sessions.signal(user.id, type),
+    [EVENTS.VOICE_JOIN]: async (socket, user) => sessions.voiceJoin(user.id, socket.id),
+    [EVENTS.VOICE_LEAVE]: async (socket, user) => sessions.voiceLeave(user.id, socket.id),
   };
+  for (const event of [EVENTS.VOICE_OFFER, EVENTS.VOICE_ANSWER, EVENTS.VOICE_ICE_CANDIDATE]) {
+    handlers[event] = async (socket, user, data) => {
+      const relayed = { ...data };
+      delete relayed.requestId;
+      return sessions.voiceRelay(user.id, socket.id, event, relayed);
+    };
+  }
 
   async function run(socket, event, payload) {
     const { user } = socket.data;
@@ -93,7 +105,9 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
     seen.set(user.id, mine);
     const key = `${event}:${requestId}`;
     if (mine.has(key)) return mine.get(key);
-    if (!limit(`all:${user.id}`, { max: 30, windowMs: 10000 }) || (RATE_LIMITS[event] && !limit(`${event}:${user.id}`, RATE_LIMITS[event]))) {
+    const voice = event.startsWith('voice:');
+    const bucket = voice ? 'voice:signal' : 'all';
+    if (!limit(`${bucket}:${user.id}`, voice ? RATE_LIMITS[bucket] : { max: 30, windowMs: 10000 }) || (RATE_LIMITS[event] && !limit(`${event}:${user.id}`, RATE_LIMITS[event]))) {
       return error(ErrorCode.RATE_LIMITED, 'Too many requests. Wait a moment.');
     }
     const answer = Promise.resolve()

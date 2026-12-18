@@ -23,6 +23,7 @@ export const EXPLORER = Object.freeze({
 
 export const RADIO = Object.freeze({
   MAX_LENGTH: 200,
+  HISTORY: 50,
   DELAY_MS: Object.freeze({ NORMAL: 0, WEAK: 2000, CRITICAL: 5000 }),
 });
 
@@ -38,5 +39,11 @@ export const RATE_LIMITS = Object.freeze({
   'player:input': { max: 30, windowMs: 1000 },
   'radio:send': { max: 5, windowMs: 10000 },
   'signal:send': { max: 5, windowMs: 10000 },
+  'voice:signal': { max: 100, windowMs: 10000 },
   'room:join': { max: 10, windowMs: 60000 },
+});
+
+export const SIGNAL_ROLES = Object.freeze({
+  EXPLORER: Object.freeze(['HELP', 'DANGER', 'NEED_POWER', 'OPEN_DOOR', 'FOUND_ITEM', 'EXTRACTION_READY']),
+  OPERATOR: Object.freeze(['FOLLOW_ROUTE', 'STOP', 'DANGER']),
 });

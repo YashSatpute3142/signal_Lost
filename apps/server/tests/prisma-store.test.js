@@ -46,6 +46,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)('MySQL store (Chat 5 parts)', () => {
     userIds.push(...leftovers.map((u) => u.id));
     const matches = await db.match.findMany({ where: { roomId: { in: roomIds } }, select: { id: true } });
     const matchIds = matches.map((m) => m.id);
+    await db.radioMessage.deleteMany({ where: { matchId: { in: matchIds } } });
     await db.matchEvent.deleteMany({ where: { matchId: { in: matchIds } } });
     await db.matchPlayer.deleteMany({ where: { matchId: { in: matchIds } } });
     await db.match.deleteMany({ where: { id: { in: matchIds } } });
@@ -70,6 +71,15 @@ describe.skipIf(!process.env.RUN_DB_TESTS)('MySQL store (Chat 5 parts)', () => {
     await store.endMatch(started.matchId, { status: 'ABANDONED' });
     expect((await db.match.findUnique({ where: { id: started.matchId } })).status).toBe('ABANDONED');
     expect((await db.gameRoom.findUnique({ where: { id: room.id } })).status).toBe('COMPLETED');
+  });
+
+  it('saves a radio message and marks it delivered', async () => {
+    const { room, a } = await readyRoom();
+    const { matchId } = await store.startMatch(room.id, { facility, check: () => {} });
+    const id = `${tag}-radio`;
+    await store.addRadioMessage({ id, matchId, senderId: a.id, content: 'x'.repeat(200) });
+    await store.markRadioDelivered(id);
+    expect(await db.radioMessage.findUnique({ where: { id } })).toMatchObject({ status: 'DELIVERED', content: 'x'.repeat(200) });
   });
 
   it('closes matches left running by a stopped server', async () => {

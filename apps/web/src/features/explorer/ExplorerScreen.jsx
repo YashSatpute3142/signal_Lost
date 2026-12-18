@@ -7,6 +7,7 @@ import { fadeTiles } from '../../game/light.js';
 import { Header, Overlay, subscribe, useHold } from '../../game/match-ui.jsx';
 import { createPredictor } from '../../game/prediction.js';
 import { renderScene } from '../../game/render.js';
+import RadioPanel from '../radio/RadioPanel.jsx';
 import { send, sendInput, useSession } from '../../socket/session.js';
 import { useSettings } from '../../settings.js';
 import { findAction } from './actions.js';
@@ -91,6 +92,7 @@ export default function ExplorerScreen() {
     const unsubscribe = subscribe(apply);
 
     const onKeyDown = (event) => {
+      if (event.target.tagName === 'INPUT') return keys.clear(); // typing must not move
       if (event.code === 'KeyF' && !event.repeat && ready && !heldRef.current) send(EVENTS.PLAYER_FLASHLIGHT, { on: !light });
       else if (event.code === 'KeyE' && !event.repeat && !heldRef.current && actionRef.current) {
         const { id, event: command } = actionRef.current;
@@ -183,6 +185,7 @@ export default function ExplorerScreen() {
             <p role="status" className="mt-auto text-amber">{error}</p>
           </aside>
         </div>
+        <RadioPanel role="EXPLORER" held={hold.held} />
         <footer className="flex flex-wrap justify-between gap-2 px-3 py-2 font-head text-sm">
           <span className={hud.light ? 'text-green' : 'text-amber'}>FLASHLIGHT [F]: {hud.light ? 'ON' : 'OFF'}</span>
           <span className="text-dim">MOVE [WASD] SPRINT [SPACE] USE [E]</span>

@@ -4,6 +4,7 @@ import { advance } from '../../game/engine/simulate.js';
 import { cameraFeed } from '../../game/systems/cameras.js';
 import { interact, requestUnlock, unlock } from '../../game/systems/doors.js';
 import { createMatchState, explorerPayload, facilityPayload, operatorPayload, restoredPayload } from '../../game/state/match-state.js';
+import { createCommunication } from '../communication/communication.js';
 import { RoomError } from '../rooms/rooms.js';
 
 export const FACILITY_ID = 'forgotten-laboratory';
@@ -12,7 +13,8 @@ const MAX_QUEUE = 8; // inputs waiting for their turn; more than this are droppe
 
 // Owns every running match: the state, the input queues, the tick loop and the disconnect rules.
 // `out` is how it talks to players: { online, toUser, toSocket }.
-export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNECT_GRACE_MS, loopOptions = {} }) {
+export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNECT_GRACE_MS, loopOptions = {}, testSignal, iceServers }) {
+  const comms = createCommunication({ store, out, iceServers });
   const byMatch = new Map();
   const byUser = new Map();
   const stats = { ticks: 0, lastTickMs: 0, maxTickMs: 0 };
@@ -80,6 +82,13 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     return session;
   }
 
+  // The running match and this player, whatever their role.
+  function running(userId) {
+    const session = byUser.get(userId);
+    if (!session || session.status !== 'RUNNING') throw new RoomError(ErrorCode.MATCH_NOT_RUNNING, 'The match is not running.');
+    return [session, playerOf(session, userId)];
+  }
+
   // Tells the Operator about a door, and the Explorer only if they can see it right now.
   function doorChanged(session, doorId) {
     const update = { doorId, state: session.state.doorStates[doorId] };
@@ -94,6 +103,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
   }
 
   function markOffline(session, player) {
+    comms.leaveVoice(session, player);
     player.watching = null;
     player.connected = false;
     player.socketId = null;
@@ -108,6 +118,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     if (session.ended) return;
     session.ended = true;
     byMatch.delete(session.matchId);
+    session.timers.forEach(clearTimeout);
     for (const p of session.players) {
       clearTimeout(p.timer);
       if (byUser.get(p.userId) === session) byUser.delete(p.userId);
@@ -142,14 +153,17 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         map: facility,
         state: createMatchState(facility),
         status: 'RUNNING',
+        log: [],
+        timers: new Set(),
         elapsedMs: 0,
         dirty: false,
         ended: false,
         players: room.players.map((p) => ({
           userId: p.userId, username: p.username, role: p.role,
-          connected: true, socketId: null, queue: [], lastSeq: 0, timer: null, watching: null,
+          connected: true, socketId: null, queue: [], lastSeq: 0, timer: null, watching: null, voice: null,
         })),
       };
+      if (testSignal) session.state.signal = testSignal;
       byMatch.set(matchId, session);
       for (const p of session.players) byUser.set(p.userId, session);
       for (const p of session.players) if (!out.online(p.userId)) markOffline(session, p);
@@ -192,7 +206,10 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       player.watching = null;
       player.queue.length = 0;
       player.lastSeq = session.state.explorer.sequence;
-      out.toSocket(socketId, EVENTS.SESSION_RESTORED, restoredPayload(player.role, session.matchId, session.map, session.state));
+      out.toSocket(socketId, EVENTS.SESSION_RESTORED, {
+        ...restoredPayload(player.role, session.matchId, session.map, session.state),
+        radioLog: comms.log(session, player.role),
+      });
     },
 
     // Called for every player:input. Never throws: bad input is simply ignored.
@@ -252,6 +269,13 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       out.toSocket(socketId, EVENTS.CAMERA_FEED, feed);
     },
 
+    radio: (userId, content) => comms.radio(...running(userId), content),
+    radioAck: (userId, messageId) => comms.ack(...running(userId), messageId),
+    signal: (userId, type) => comms.signal(...running(userId), type),
+    voiceJoin: (userId, socketId) => comms.join(...running(userId), socketId),
+    voiceLeave: (userId, socketId) => comms.leave(...running(userId), socketId),
+    voiceRelay: (userId, socketId, event, data) => comms.relay(...running(userId), socketId, event, data),
+
     async leave(userId) {
       const session = byUser.get(userId);
       if (!session) throw new RoomError(ErrorCode.ROOM_NOT_FOUND, 'You are not in a match.');
@@ -260,7 +284,10 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
 
     shutdown() {
       loop.stop();
-      for (const session of byMatch.values()) session.players.forEach((p) => clearTimeout(p.timer));
+      for (const session of byMatch.values()) {
+        session.players.forEach((p) => clearTimeout(p.timer));
+        session.timers.forEach(clearTimeout);
+      }
       byMatch.clear();
       byUser.clear();
     },

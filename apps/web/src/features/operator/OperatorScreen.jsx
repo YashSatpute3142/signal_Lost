@@ -2,6 +2,7 @@ import { EVENTS } from '@signal-lost/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Header, Overlay, subscribe, useHold } from '../../game/match-ui.jsx';
 import { renderFeed } from '../../game/render.js';
+import RadioPanel from '../radio/RadioPanel.jsx';
 import { send, useSession } from '../../socket/session.js';
 import { CELL, drawBlueprint } from './blueprint.js';
 
@@ -122,6 +123,7 @@ export default function OperatorScreen() {
             <p role="status" className="text-amber">{error}</p>
           </aside>
         </div>
+        <RadioPanel role="OPERATOR" held={hold.held} />
         <footer className="flex flex-wrap justify-between gap-2 px-3 py-2 font-head text-sm">
           <span className="text-green">EXPLORER: {info?.health === 0 ? 'DOWN' : info ? 'ALIVE' : '…'}</span>
           <span>HEALTH: {info?.health ?? '…'}</span>

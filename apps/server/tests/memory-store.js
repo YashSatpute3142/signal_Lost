@@ -48,6 +48,8 @@ export function memoryStore() {
       Object.assign(match, { status, endedAt });
       rooms.get(match.roomId).status = 'COMPLETED';
     },
+    addRadioMessage: async () => {},
+    markRadioDelivered: async () => {},
     addMatchEvent: async (matchId, event) => {
       matches.find((m) => m.id === matchId).events.push(event);
     },

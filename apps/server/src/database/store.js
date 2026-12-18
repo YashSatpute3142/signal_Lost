@@ -66,6 +66,9 @@ export function createPrismaStore(db = new PrismaClient()) {
     }),
     addMatchEvent: (matchId, { eventType, actorId = null, payload = {} }) => db.matchEvent.create({ data: { matchId, eventType, actorId, payload } }),
 
+    addRadioMessage: (data) => db.radioMessage.create({ data }),
+    markRadioDelivered: (id) => db.radioMessage.update({ where: { id }, data: { status: 'DELIVERED' } }),
+
     // After a server restart nothing is running in memory, so matches still marked RUNNING or PAUSED are closed.
     abandonOrphans: async (now = new Date()) => {
       const matches = await db.match.findMany({ where: { status: { in: ['RUNNING', 'PAUSED'] } }, select: { id: true, roomId: true } });

@@ -112,3 +112,13 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 - **session:restored, Explorer:** adds `exploredTiles: [{x,y,type}]`, each tile as last seen.
 - **session:restored, Operator:** `map.doors` adds `electronic`; adds `map.cameras: [{id,name,x,y}]` and `unlockRequests: [doorId]`. No items or hazards.
 - New match events: ITEM_COLLECTED, DOOR_UNLOCKED.
+
+## Match behaviour (Chat 7)
+- radio:send answers { messageId, sentAt } (accepted, not yet delivered). radio:message goes to both players after the signal delay.
+- radio:ack (recipient only) marks it delivered; the sender gets radio:status { messageId, status: DELIVERED }.
+- session:restored adds radioLog: last 50, oldest first. { kind: radio, id, senderRole, content, sentAt, status } or { kind: signal, type, senderRole, position?, sentAt }.
+- signal:send by role. Explorer: HELP, DANGER, NEED_POWER, OPEN_DOOR, FOUND_ITEM, EXTRACTION_READY. Operator: FOLLOW_ROUTE, STOP, DANGER. Otherwise FORBIDDEN_ROLE.
+- voice:join answers { peerRole, initiator, peerJoined, iceServers }. When both joined, each gets voice:peer-ready { peerRole, initiator }.
+- Server relays to the other player: voice:offer { sdp } (Explorer only), voice:answer { sdp } (Operator only), voice:ice-candidate { candidate }. voice:leave is sent to the peer as {}.
+- New error codes: NOT_IN_VOICE, VOICE_UNAVAILABLE (signal CRITICAL).
+- Voice events have their own limit: 100 per 10 s per user.

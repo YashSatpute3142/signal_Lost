@@ -7,7 +7,7 @@ import { FACILITIES } from './game/maps/index.js';
 import { createRooms } from './modules/rooms/rooms.js';
 import { createGateway } from './realtime/gateway.js';
 
-export function createApp({ store, secret, origin, production = false, graceMs = GAME.RECONNECT_GRACE_MS, maps = FACILITIES }) {
+export function createApp({ store, secret, origin, production = false, graceMs = GAME.RECONNECT_GRACE_MS, maps = FACILITIES, testSignal, iceServers }) {
   const app = express();
   const limit = createLimiter();
   const auth = createAuth({ store, secret, production, limit });
@@ -27,7 +27,7 @@ export function createApp({ store, secret, origin, production = false, graceMs =
     res.status(status).json({ ok: false, error: { code: status === 500 ? 'SERVER_ERROR' : 'INVALID_PAYLOAD', message: 'The request failed.' } });
   });
   const server = createServer(app);
-  const { io, sessions } = createGateway(server, { auth, rooms: createRooms(store), store, maps, origin, limit, graceMs });
+  const { io, sessions } = createGateway(server, { auth, rooms: createRooms(store), store, maps, origin, limit, graceMs, iceServers, testSignal: !production && ['WEAK', 'CRITICAL'].includes(testSignal) ? testSignal : undefined });
   app.set('io', io);
   return { server, io, sessions };
 }
