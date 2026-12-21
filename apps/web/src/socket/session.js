@@ -1,9 +1,22 @@
 import { io } from 'socket.io-client';
 import { create } from 'zustand';
-import { EVENTS, RADIO } from '@signal-lost/shared';
+import { EVENTS, GAME, RADIO } from '@signal-lost/shared';
+import { noticeFor } from '../features/mission/notices.js';
 import { attachVoice, setSignal, stopVoice } from '../features/voice/voice.js';
 
+// What the mission looks like before the server has said anything: the clock is full and only the research data is open.
+export const initialMission = () => ({
+  objectives: { GENERATOR: 'LOCKED', TERMINALS: 'LOCKED', RESEARCH_DATA: 'AVAILABLE', EXTRACTION: 'LOCKED' },
+  counts: {}, // for counted objectives: key -> { done, total }
+  remainingMs: GAME.MATCH_DURATION_MS, lockdownMs: null, paused: false, power: true, alarm: false, cameras: {},
+});
+
 export const useSession = create(() => ({
+  mission: initialMission(), // objectives, the countdown, power and the alarm
+  hold: null, // Explorer: { objectId, progress } while E is held at the generator or a terminal
+  terminals: {}, // Explorer: what they know of each terminal: REQUESTED, APPROVED or DONE
+  terminalRequests: [], // Operator: [{ terminalId, name }] waiting for an answer
+  notice: '', // a short message about the last thing the Explorer did
   user: null, checked: false, serverUp: false, room: null, connected: false, error: '',
   match: null, // { matchId, role } while a match is running
   matchRoom: null, // the match's players and who is connected
@@ -14,6 +27,15 @@ export const useSession = create(() => ({
 export const live = { restored: null, latest: null, listener: null };
 const set = useSession.setState;
 let socket;
+let noticeTimer;
+const TERMINAL_STATE = { REQUESTED: 'REQUESTED', APPROVED: 'APPROVED', STARTED: 'APPROVED', COLLECTED: 'DONE' };
+
+// Shows a short message for a few seconds.
+export function tell(notice) {
+  clearTimeout(noticeTimer);
+  set({ notice });
+  if (notice) noticeTimer = setTimeout(() => set({ notice: '' }), 4000);
+}
 
 export async function api(path, body) {
   try {
@@ -41,7 +63,7 @@ export function signedIn(user) {
     stopVoice();
     live.restored = null;
     live.latest = null;
-    set({ radio: [], match, ended: null, room: null });
+    set({ radio: [], match, ended: null, room: null, mission: initialMission(), hold: null, notice: '', terminals: {}, terminalRequests: [] });
     send(EVENTS.SESSION_RESUME, { matchId: match.matchId });
   });
   attachVoice(socket, request);
@@ -56,10 +78,35 @@ export function signedIn(user) {
   socket.on(EVENTS.RADIO_STATUS, ({ messageId, status }) => update(messageId, { status }));
   socket.on(EVENTS.SIGNAL_RECEIVED, (signal) => add({ kind: 'signal', ...signal }));
   socket.on(EVENTS.DOOR_UNLOCK_REQUEST, ({ doorId }) => set((s) => ({ requests: [...new Set([...s.requests, doorId])] })));
-  socket.on(EVENTS.FACILITY_UPDATED, ({ doors }) => set((s) => ({ doors, requests: s.requests.filter((id) => doors.find((d) => d.id === id)?.state === 'LOCKED') })));
+  socket.on(EVENTS.FACILITY_UPDATED, ({ doors, power, alarm, cameras }) => set((s) => ({
+    doors,
+    requests: s.requests.filter((id) => doors.find((d) => d.id === id)?.state === 'LOCKED'),
+    mission: { ...s.mission, power, alarm, cameras: Object.fromEntries(cameras.map((c) => [c.id, c.online])) },
+  })));
+  socket.on(EVENTS.OBJECTIVE_UPDATED, ({ key, status, done, total }) => set((s) => ({
+    mission: {
+      ...s.mission,
+      objectives: { ...s.mission.objectives, [key]: status },
+      counts: total === undefined ? s.mission.counts : { ...s.mission.counts, [key]: { done, total } },
+    },
+  })));
+  socket.on(EVENTS.MISSION_TIMER, ({ remainingMs, paused, lockdownMs = null }) => set((s) => ({ mission: { ...s.mission, remainingMs, paused, lockdownMs } })));
+  socket.on(EVENTS.TERMINAL_REQUEST, ({ terminalId, name }) => set((s) => ({
+    terminalRequests: s.terminalRequests.some((r) => r.terminalId === terminalId) ? s.terminalRequests : [...s.terminalRequests, { terminalId, name }],
+  })));
+  // The alarm is on exactly while the power is out.
+  socket.on(EVENTS.FACILITY_ALARM, ({ active }) => set((s) => ({ mission: { ...s.mission, alarm: active, power: !active } })));
+  socket.on(EVENTS.INTERACTION_RESULT, (result) => {
+    set({ hold: result.result === 'STARTED' ? { objectId: result.objectId, progress: result.progress ?? 0 } : null });
+    // What the Explorer knows about a terminal: asked, approved (a hold only starts after approval), or downloaded.
+    const known = TERMINAL_STATE[result.result];
+    if (known) set((s) => ({ terminals: { ...s.terminals, [result.objectId]: known } }));
+    const text = noticeFor(result);
+    if (text) tell(text);
+  });
   socket.on(EVENTS.CAMERA_FEED, (feed) => set({ feed }));
   socket.on(EVENTS.SESSION_RESTORED, (snapshot) => {
-    set({ doors: snapshot.map?.doors ?? [], requests: snapshot.unlockRequests ?? [], feed: null });
+    set({ doors: snapshot.map?.doors ?? [], requests: snapshot.unlockRequests ?? [], terminalRequests: [], feed: null }); // the server sends the open requests again
     live.restored = snapshot;
     setSignal(snapshot.signal);
     const radio = snapshot.radioLog ?? [];
@@ -76,11 +123,17 @@ export function signedIn(user) {
   socket.on(EVENTS.GAME_ENDED, (ended) => {
     live.restored = null;
     live.latest = null;
-    set({ ended, match: null, matchRoom: null, room: null });
+    set({ ended, match: null, matchRoom: null, room: null, hold: null, terminalRequests: [] });
   });
 }
 
 export const clearEnded = () => set({ ended: null });
+
+// The Operator says yes to a terminal request.
+export async function approveTerminal(terminalId) {
+  await send(EVENTS.TERMINAL_APPROVE, { terminalId });
+  if (!useSession.getState().error) set((s) => ({ terminalRequests: s.terminalRequests.filter((r) => r.terminalId !== terminalId) }));
+}
 
 // Movement is "volatile": if the connection is down it is dropped, never queued up for later.
 export const sendInput = (input) => socket?.volatile.emit(EVENTS.PLAYER_INPUT, input);

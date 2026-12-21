@@ -1,9 +1,11 @@
 // Pure functions that build and read a match's state. No sockets, no database.
 import { EXPLORER, PlayerRole, SignalCondition } from '@signal-lost/shared';
-import { createDoorStates, getExplorerView, getRoomAt, getVisionRadius, spawnPosition } from '@signal-lost/game-core';
+import { createDoorStates, createMission, getExplorerView, getRoomAt, getVisionRadius, spawnPosition } from '@signal-lost/game-core';
 
 const round = (n) => Math.round(n * 10000) / 10000;
 const point = ({ x, y }) => ({ x: round(x), y: round(y) });
+
+const count = (map, type) => map.objects.filter((o) => o.type === type).length;
 
 export function createMatchState(map) {
   return {
@@ -11,6 +13,11 @@ export function createMatchState(map) {
     doorVersion: 0, // goes up whenever a door changes, so the cached view is rebuilt
     doorStates: createDoorStates(map),
     signal: SignalCondition.NORMAL,
+    signalPinned: null, // a development test signal that stays fixed
+    facility: { power: true, alarm: false }, // the Operator sees this; the Explorer only gets the alarm
+    mission: createMission({ terminals: count(map, 'TERMINAL'), samples: count(map, 'RESEARCH_DATA') }),
+    // Each terminal: IDLE, REQUESTED (the Explorer asked), APPROVED (the Operator said yes), DOWNLOADED.
+    terminals: Object.fromEntries(map.objects.filter((o) => o.type === 'TERMINAL').map((o) => [o.id, 'IDLE'])),
     explorer: {
       position: spawnPosition(map),
       health: EXPLORER.MAX_HEALTH,
@@ -20,6 +27,7 @@ export function createMatchState(map) {
       inventory: [],
       collectedIds: [],
       sequence: 0, // the last input the server has used
+      hazardImmuneMs: 0, // protection left after a hazard hit
     },
     viewCache: null,
     explored: new Map(), // "x,y" -> the tile as the Explorer last saw it
@@ -53,7 +61,7 @@ export function explorerPayload(map, state) {
     tick: state.tick,
     position: point(e.position),
     health: e.health,
-    battery: e.battery,
+    battery: Math.ceil(e.battery), // whole percent; never 0 while there is charge
     flashlight: e.flashlight,
     inventory: e.inventory,
     signal: state.signal,
@@ -66,9 +74,10 @@ export function explorerPayload(map, state) {
 
 export const doorList = (map, state) => map.doors.map(({ id, x, y, electronic }) => ({ id, x, y, electronic, state: state.doorStates[id] }));
 
-// What the Operator may know about the facility's systems. Power and alarm change in Chat 8.
+// What the Operator may know about the facility's systems. Cameras need power.
 export function facilityPayload(map, state) {
-  return { power: true, alarm: false, doors: doorList(map, state), cameras: map.cameras.map(({ id }) => ({ id, online: true })) };
+  const { power, alarm } = state.facility;
+  return { power, alarm, doors: doorList(map, state), cameras: map.cameras.map(({ id }) => ({ id, online: power })) };
 }
 
 // What the Operator may know about the Explorer.

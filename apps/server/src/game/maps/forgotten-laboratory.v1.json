@@ -1,7 +1,7 @@
 {
   "id": "forgotten-laboratory",
   "name": "The Forgotten Laboratory",
-  "version": 1,
+  "version": 2,
   "tiles": [
     "#######################################",
     "#######################################",
@@ -49,17 +49,21 @@
     {"id": "door-research", "x": 24, "y": 9, "state": "CLOSED", "electronic": false},
     {"id": "door-server", "x": 33, "y": 9, "state": "CLOSED", "electronic": false},
     {"id": "door-generator", "x": 24, "y": 13, "state": "CLOSED", "electronic": false},
-    {"id": "door-extraction", "x": 33, "y": 13, "state": "CLOSED", "electronic": false},
+    {"id": "door-extraction", "x": 33, "y": 13, "state": "LOCKED", "electronic": true, "requires": "access-card-2"},
     {"id": "door-lab-link", "x": 29, "y": 5, "state": "CLOSED", "electronic": false},
-    {"id": "door-security", "x": 19, "y": 11, "state": "LOCKED", "electronic": true}
+    {"id": "door-security", "x": 19, "y": 11, "state": "LOCKED", "electronic": true, "requires": "access-card"}
   ],
   "objects": [
     {"id": "access-card", "type": "ACCESS_CARD", "x": 13, "y": 3},
+    {"id": "access-card-2", "type": "ACCESS_CARD", "x": 37, "y": 2},
     {"id": "battery-1", "type": "BATTERY", "x": 2, "y": 2},
     {"id": "battery-2", "type": "BATTERY", "x": 36, "y": 7},
     {"id": "terminal-1", "type": "TERMINAL", "x": 13, "y": 20},
+    {"id": "terminal-2", "type": "TERMINAL", "x": 31, "y": 7},
     {"id": "generator", "type": "GENERATOR", "x": 27, "y": 20},
-    {"id": "research-data", "type": "RESEARCH_DATA", "x": 22, "y": 2},
+    {"id": "research-data-1", "type": "RESEARCH_DATA", "x": 22, "y": 2},
+    {"id": "research-data-2", "type": "RESEARCH_DATA", "x": 5, "y": 7},
+    {"id": "research-data-3", "type": "RESEARCH_DATA", "x": 5, "y": 20},
     {"id": "extraction", "type": "EXTRACTION", "x": 36, "y": 19},
     {"id": "hazard-1", "type": "HAZARD", "x": 4, "y": 19},
     {"id": "hazard-2", "type": "HAZARD", "x": 24, "y": 17},

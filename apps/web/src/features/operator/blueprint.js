@@ -1,7 +1,7 @@
 // The Operator's blueprint map. Layout, rooms, doors, cameras and the Explorer. No items, no hazards.
 export const CELL = 24;
 
-export function drawBlueprint(c, map, { doors, explorer, camera, requests, blink }) {
+export function drawBlueprint(c, map, { doors, explorer, camera, requests, blink, dark = false }) {
   const w = map.tiles[0].length * CELL;
   const h = map.tiles.length * CELL;
   const rect = (color, x, y, width, height) => { c.fillStyle = color; c.fillRect(x, y, width, height); };
@@ -44,9 +44,10 @@ export function drawBlueprint(c, map, { doors, explorer, camera, requests, blink
   c.font = 'bold 11px "IBM Plex Mono", monospace';
   for (const cam of map.cameras) {
     const active = cam.id === camera;
-    rect(active ? '#f6d58a' : '#8fb6d6', cam.x * CELL + 2, cam.y * CELL + 4, 20, 15);
-    c.fillStyle = '#0d2238';
-    c.fillText(cam.id.slice(-1), (cam.x + 0.5) * CELL, cam.y * CELL + 12);
+    // No power: the camera turns red and shows an X instead of its number.
+    rect(dark ? '#c4483b' : active ? '#f6d58a' : '#8fb6d6', cam.x * CELL + 2, cam.y * CELL + 4, 20, 15);
+    c.fillStyle = dark ? '#070908' : '#0d2238';
+    c.fillText(dark ? 'X' : cam.id.slice(-1), (cam.x + 0.5) * CELL, cam.y * CELL + 12);
   }
 
   if (!explorer) return;

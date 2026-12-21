@@ -3,7 +3,7 @@ import { ErrorCode, EVENTS, RATE_LIMITS, socketSchemas } from '@signal-lost/shar
 import { RoomError } from '../modules/rooms/rooms.js';
 import { createSessions } from '../modules/sessions/sessions.js';
 
-export function createGateway(httpServer, { auth, rooms, store, maps, origin, limit, graceMs, testSignal, iceServers }) {
+export function createGateway(httpServer, { auth, rooms, store, maps, origin, limit, graceMs, matchDurationMs, lockdownMs, testSignal, iceServers }) {
   const io = new Server(httpServer, {
     maxHttpBufferSize: 32 * 1024,
     allowRequest: (req, done) => done(null, req.headers.origin === origin),
@@ -16,8 +16,16 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
     online,
     toUser: (userId, event, payload) => io.to(`user:${userId}`).emit(event, payload),
     toSocket: (socketId, event, payload) => io.to(socketId).emit(event, payload),
+    // Players move from a finished match's room into the new lobby room.
+    moveRoom: (userIds, oldRoomId, room) => {
+      for (const userId of userIds) {
+        io.in(`user:${userId}`).socketsLeave(`room:${oldRoomId}`);
+        io.in(`user:${userId}`).socketsJoin(`room:${room.id}`);
+      }
+      publish(room);
+    },
   };
-  const sessions = createSessions({ store, rooms, maps, out, graceMs, testSignal, iceServers });
+  const sessions = createSessions({ store, rooms, maps, out, graceMs, matchDurationMs, lockdownMs, testSignal, iceServers });
   const busy = (user) => {
     if (sessions.has(user.id)) throw new RoomError('ALREADY_IN_MATCH', 'You are in a match. Leave it first.');
   };
@@ -76,8 +84,10 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
     [EVENTS.GAME_START]: async (_socket, user) => sessions.start(user).then(() => null),
     [EVENTS.PLAYER_FLASHLIGHT]: async (_socket, user, { on }) => sessions.flashlight(user.id, on),
     [EVENTS.INTERACTION_REQUEST]: async (_socket, user, { objectId }) => sessions.interact(user.id, objectId),
+    [EVENTS.INTERACTION_CANCEL]: async (_socket, user) => sessions.cancelInteraction(user.id),
     [EVENTS.DOOR_UNLOCK_REQUEST]: async (_socket, user, { doorId }) => sessions.requestUnlock(user.id, doorId),
     [EVENTS.DOOR_UNLOCK]: async (_socket, user, { doorId }) => sessions.unlock(user.id, doorId),
+    [EVENTS.TERMINAL_APPROVE]: async (_socket, user, { terminalId }) => sessions.terminalApprove(user.id, terminalId),
     [EVENTS.CAMERA_REQUEST]: async (socket, user, { cameraId }) => sessions.camera(user.id, socket.id, cameraId),
     [EVENTS.SESSION_RESUME]: async (socket, user, { matchId }) => sessions.resume(user.id, socket.id, matchId),
     [EVENTS.RADIO_SEND]: async (_socket, user, { content }) => sessions.radio(user.id, content),

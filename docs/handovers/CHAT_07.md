@@ -19,11 +19,11 @@ RADIO_TEST_SIGNAL (WEAK or CRITICAL; ignored in production), FRONTEND_URL and TU
 - Voice connected between two local browsers with a fake microphone. On the first run one side still showed Waiting; three later runs connected. Cause unknown.
 - Tunnel host setting checked locally; the real tunnel was not run here.
 
-## Open (update before Chat 8)
-- [ ] Screen approval
+## Open (carry into Chat 8)
+- [x] Screens approved and radio, signals and voice checked by hand on the owner's PC (18 December 2026; details not reported)
 - [ ] `npm run test:db` on MySQL80
 - [ ] Real audio and two-device test (docs/TWO_DEVICE_TEST.md)
-- [ ] Commit and tag chat-07-done
+- [ ] Commit and tag chat-07-done (Chat 7 committed with the two items above still open)
 
 ## Limitations
 - No TURN until Chat 10, so voice may fail on restrictive networks.

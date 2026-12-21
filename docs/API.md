@@ -22,4 +22,9 @@ Response shape: `{ ok: true, data }` or `{ ok: false, error: { code, message } }
 ## Added in Chat 4
 - Error codes: `ALREADY_EXISTS` (409, register), `SERVER_ERROR` (500), `FORBIDDEN` (403, wrong Origin).
 - Login and register: 10 attempts per minute per IP (behind a proxy, set Express `trust proxy` in Chat 10).
-- `/api/results` is not built yet (Chat 8).
+
+## Added in Chat 8
+- `GET /api/results`: `{ ok: true, data: [{ matchId, outcome, score, durationMs, createdAt, role }] }`, newest first, at most 50, only matches you played. Only finished missions are listed (abandoned matches have no result).
+- `GET /api/results/:matchId`: the same fields plus `health`, `objectives` and `breakdown` (the same shapes as `game:ended`). If the match does not exist or you did not play it: 403 `FORBIDDEN` (the same answer for both).
+- Both need the session cookie (401 `UNAUTHENTICATED`) and allow 30 requests per minute per user (429 `RATE_LIMITED`).
+- `durationMs` is match time, not wall-clock time.

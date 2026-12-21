@@ -2,12 +2,18 @@ import { DoorState, EXPLORER } from '@signal-lost/shared';
 import { ObjectType, TILE_CHARS, doorAt, tileAt } from './tiles.js';
 
 const REQUIRED_COUNTS = {
-  [ObjectType.ACCESS_CARD]: 1,
   [ObjectType.GENERATOR]: 1,
-  [ObjectType.RESEARCH_DATA]: 1,
   [ObjectType.EXTRACTION]: 1,
   [ObjectType.BATTERY]: EXPLORER.SPARE_BATTERY_COUNT,
 };
+// At least this many. A facility may have more access cards, research samples and terminals.
+const MINIMUM_COUNTS = {
+  [ObjectType.ACCESS_CARD]: 1,
+  [ObjectType.RESEARCH_DATA]: 1,
+};
+// The card that opens a locked door, unless the door names another one with `requires`.
+export const DEFAULT_CARD = 'access-card';
+export const cardFor = (door) => door.requires ?? DEFAULT_CARD;
 
 const isWhole = (...values) => values.every(Number.isInteger);
 const isObject = (value) => value !== null && typeof value === 'object';
@@ -97,6 +103,15 @@ export function validateMap(map) {
     if (found !== count) errors.push(`Expected ${count} of ${type}, found ${found}`);
   }
 
+  for (const [type, count] of Object.entries(MINIMUM_COUNTS)) {
+    const found = map.objects.filter((object) => object.type === type).length;
+    if (found < count) errors.push(`Expected at least ${count} of ${type}, found ${found}`);
+  }
+  const cards = new Set(map.objects.filter((o) => o.type === ObjectType.ACCESS_CARD).map((o) => o.id));
+  for (const door of map.doors.filter((d) => d.state === DoorState.LOCKED)) {
+    if (!cards.has(cardFor(door))) errors.push(`${door.id} needs a card that is not on the map: ${cardFor(door)}`);
+  }
+
   map.rooms.forEach((room, i) => {
     const { x, y, w, h } = room;
     if (!isWhole(x, y, w, h) || w < 1 || h < 1 || x < 0 || y < 0 || x + w > map.tiles[0].length || y + h > map.tiles.length) {
@@ -116,10 +131,19 @@ export function validateMap(map) {
   for (const object of map.objects) {
     if (!everywhere.has(`${object.x},${object.y}`)) errors.push(`${object.id} cannot be reached`);
   }
-  const beforeUnlock = reachableFrom(map, (door) => door.state !== DoorState.LOCKED);
-  for (const card of map.objects.filter((object) => object.type === ObjectType.ACCESS_CARD)) {
-    if (!beforeUnlock.has(`${card.x},${card.y}`)) errors.push('The access card is behind a locked door');
+  // A card is fair if it can be reached with the doors that are open, or that the cards found so far unlock.
+  const found = new Set();
+  for (let changed = true; changed;) {
+    changed = false;
+    const reach = reachableFrom(map, (door) => door.state !== DoorState.LOCKED || found.has(cardFor(door)));
+    for (const card of map.objects.filter((object) => object.type === ObjectType.ACCESS_CARD)) {
+      if (!found.has(card.id) && reach.has(`${card.x},${card.y}`)) {
+        found.add(card.id);
+        changed = true;
+      }
+    }
   }
+  for (const card of cards) if (!found.has(card)) errors.push(`The card ${card} is behind a locked door that it has to open itself`);
 
   return errors;
 }

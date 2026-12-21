@@ -23,8 +23,17 @@ export function createCommunication({ store, out, iceServers = [{ urls: STUN }] 
     if (peer.voice) out.toSocket(peer.voice, EVENTS.VOICE_LEAVE, {});
   }
 
+  // A Critical signal cuts voice for both players at once.
+  function dropVoice(s) {
+    for (const p of s.players) {
+      if (p.voice) out.toSocket(p.voice, EVENTS.VOICE_LEAVE, {});
+      p.voice = null;
+    }
+  }
+
   return {
     leaveVoice,
+    dropVoice,
 
     async radio(s, me, content) {
       const id = randomUUID();
@@ -89,6 +98,7 @@ export function createCommunication({ store, out, iceServers = [{ urls: STUN }] 
     // Offer comes from the Explorer, answer from the Operator, candidates from both.
     relay(s, me, socketId, event, data) {
       inVoice(me, socketId);
+      if (s.state.signal === SignalCondition.CRITICAL) throw new RoomError('VOICE_UNAVAILABLE', 'The signal is too weak for voice.');
       const wrong = (event === EVENTS.VOICE_OFFER && me.role !== PlayerRole.EXPLORER) || (event === EVENTS.VOICE_ANSWER && me.role !== PlayerRole.OPERATOR);
       if (wrong) throw new RoomError(ErrorCode.FORBIDDEN_ROLE, 'Your role cannot send that.');
       const peer = peerOf(s, me);

@@ -35,6 +35,8 @@ RoomState: `{ roomId, code, status, hostId, players: [{ userId, username, role, 
 | door:unlock-request | Explorer | { requestId, doorId } |
 | door:unlock-request | server to Operator of the same match | { doorId } |
 | door:unlock | Operator | { requestId, doorId } |
+| terminal:request | server to Operator | { terminalId, name } (Chat 8) |
+| terminal:approve | Operator | { requestId, terminalId } (Chat 8) |
 | door:updated | server, only to those allowed to see it | { doorId, state: LOCKED, CLOSED or OPEN } |
 | camera:request | Operator | { requestId, cameraId } |
 | camera:feed | server to Operator | { cameraId, online, tiles, entities } |
@@ -42,7 +44,7 @@ RoomState: `{ roomId, code, status, hostId, players: [{ userId, username, role, 
 | facility:alarm | server to room | { active } |
 | objective:updated | server to room | { key, status } |
 | mission:timer | server to room | { remainingMs, paused }; once per second |
-| game:ended | server to room | { outcome, score, durationMs, objectives, health } |
+| game:ended | server to room | { outcome, reason, score, durationMs, objectives, health, breakdown } (see Chat 8) |
 
 ## Views (never mixed)
 Explorer player:state:
@@ -104,11 +106,11 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 - Match events saved to MatchEvent: MATCH_STARTED, PLAYER_DISCONNECTED, PLAYER_RECONNECTED, MATCH_ABANDONED.
 
 ## Match behaviour (Chat 6)
-- **interaction:request** { objectId }: Explorer only. The object must be visible now and within 1.6 tiles, otherwise OUT_OF_RANGE (the same answer for unknown ids). A door toggles OPEN/CLOSED; a door cannot close while the Explorer is in the doorway. The access card is picked up. Result: `interaction:result { objectId, result: OPEN | CLOSED | LOCKED | PICKED_UP }`. interaction:cancel is not used yet (hold actions come in Chat 8).
+- **interaction:request** { objectId }: Explorer only. The object must be visible now and within 1.6 tiles, otherwise OUT_OF_RANGE (the same answer for unknown ids). A door toggles OPEN/CLOSED; a door cannot close while the Explorer is in the doorway. The access card is picked up. Result: `interaction:result { objectId, result: OPEN | CLOSED | LOCKED | PICKED_UP }`.
 - **door:unlock-request** { doorId }: Explorer only, for a locked electronic door they have seen. Forwarded to the Operator. Pending requests are kept until the door is unlocked.
 - **door:unlock** { doorId }: Operator only, electronic doors only. CARD_REQUIRED until the Explorer has the card. The door becomes CLOSED. Sends door:updated and facility:updated; the Explorer gets door:updated only if the door is visible to them.
 - **camera:request** { cameraId }: Operator only. Answers with camera:feed to that socket, and again whenever something changes, until another camera is chosen or the Operator disconnects. `entities` are {id,type,x,y}; type EXPLORER, DOOR or an object type, only when in the camera's sight.
-- **facility:updated:** `{ power, alarm, doors: [{id,x,y,electronic,state}], cameras: [{id,online}] }`. Power is true and alarm false until Chat 8.
+- **facility:updated:** `{ power, alarm, doors: [{id,x,y,electronic,state}], cameras: [{id,online}] }`. Power and alarm change in Chat 8; cameras are online only while the power is on.
 - **session:restored, Explorer:** adds `exploredTiles: [{x,y,type}]`, each tile as last seen.
 - **session:restored, Operator:** `map.doors` adds `electronic`; adds `map.cameras: [{id,name,x,y}]` and `unlockRequests: [doorId]`. No items or hazards.
 - New match events: ITEM_COLLECTED, DOOR_UNLOCKED.
@@ -122,3 +124,67 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 - Server relays to the other player: voice:offer { sdp } (Explorer only), voice:answer { sdp } (Operator only), voice:ice-candidate { candidate }. voice:leave is sent to the peer as {}.
 - New error codes: NOT_IN_VOICE, VOICE_UNAVAILABLE (signal CRITICAL).
 - Voice events have their own limit: 100 per 10 s per user.
+
+## Match behaviour (Chat 8)
+Contract additions approved by the owner on 18 and 19 December 2026. The values and shapes are in `packages/shared` (`InteractionResult`, `ObjectiveKey`, `ScoreKey`, `EndReason`, `MatchEventType`, `EVENTS`).
+
+**The mission, in order.** Find the access card, have the Operator unlock the security door, pass it (the power fails and a lockdown countdown starts), restart the generator, download two facility logs at terminals (the Operator approves each), find the extraction keycard, have the Operator unlock the extraction door, leave. Research samples are optional.
+
+**interaction:request / interaction:result** `{ objectId, result, progress? }`, to the Explorer only.
+| result | payload | when |
+|---|---|---|
+| OPEN, CLOSED | `{ objectId, result }` | a door changed |
+| LOCKED | `{ objectId, result }` | a locked door, the generator while the power is on, a terminal before the power is back, or extraction while it is closed |
+| PICKED_UP | `{ objectId, result }` | a card (any card), or a spare battery (used at once: +50%, never above 100%) |
+| STARTED | `{ objectId, result, progress }` | a hold began (generator, or an approved terminal), progress 0; again every 250 ms while E is held; `progress` is 0 to 1 |
+| CANCELLED | `{ objectId, result }` | E was released, the Explorer walked out of reach, the match paused, or the Explorer started something else |
+| RESTORED | `{ objectId, result, progress: 1 }` | the generator finished: power is back |
+| COLLECTED | `{ objectId, result }` | a research sample was taken, or a terminal's logs finished downloading |
+| REQUESTED (new) | `{ objectId, result }` | the Explorer asked for terminal access; the Operator has been told, and asking again changes nothing |
+| APPROVED (new) | `{ objectId, result }` | the Operator approved the terminal: hold E to download |
+| EXTRACTED | `{ objectId, result }` | the Explorer left; `game:ended` follows |
+
+- **Generator:** needs the power to be out and the generator not yet restarted. Hold E for 5 seconds (`EXPLORER.GENERATOR_HOLD_MS`), visible and within 1.6 tiles the whole time. Already restarted: INVALID_PAYLOAD.
+- **Terminals:** work only once the power is back. E on an idle terminal sends `terminal:request` to the Operator and answers REQUESTED. After `terminal:approve`, E starts a 4 second hold (`EXPLORER.TERMINAL_HOLD_MS`) with the same STARTED, CANCELLED and COLLECTED answers as the generator. A cancelled hold keeps the approval. A downloaded terminal answers INVALID_PAYLOAD.
+- **Research samples:** one E press each, once each; the object is then gone from every view, so a second request is OUT_OF_RANGE.
+- **Cards:** every locked door names the card that opens it in the map (`requires`, default `access-card`). The Operator can unlock it only if the Explorer carries that card, otherwise CARD_REQUIRED ("The Explorer does not have the extraction keycard yet.").
+- **Extraction:** one E press, only after the generator runs and every log is downloaded (otherwise LOCKED).
+- **interaction:cancel** `{ requestId }`: Explorer only. Always `ok`, also when there is nothing to cancel. MATCH_NOT_RUNNING while paused or ended.
+
+**terminal:request** `{ terminalId, name }`, server to the Operator, e.g. `{ terminalId: 'terminal-2', name: 'Server room terminal' }`. Unanswered requests are sent again after the Operator reconnects.
+**terminal:approve** `{ requestId, terminalId }`, Operator only. INVALID_PAYLOAD if that terminal has no request waiting (including a second approval), FORBIDDEN_ROLE for the Explorer, MATCH_NOT_RUNNING when paused or ended. The Explorer gets `interaction:result` APPROVED.
+
+**Objectives.** Keys: `GENERATOR`, `TERMINALS`, `RESEARCH_DATA` (optional), `EXTRACTION`. Statuses: LOCKED, AVAILABLE, IN_PROGRESS, COMPLETED, FAILED.
+- `objective:updated` `{ key, status }`, and for the counted objectives TERMINALS and RESEARCH_DATA also `done` and `total`. It goes to both players.
+- Start: GENERATOR LOCKED, TERMINALS LOCKED (0 of 2), RESEARCH_DATA AVAILABLE (0 of 3), EXTRACTION LOCKED.
+- Power failure: GENERATOR AVAILABLE. Hold: IN_PROGRESS (back to AVAILABLE if cancelled). Generator restored: GENERATOR COMPLETED, TERMINALS AVAILABLE. A counted objective is IN_PROGRESS after its first item and COMPLETED after the last. Both logs and the generator done: EXTRACTION AVAILABLE. Extracted: EXTRACTION COMPLETED.
+- FAILED only appears in `game:ended`. A facility with no terminals completes TERMINALS when the power is back.
+
+**Mission clock and lockdown.** 20 minutes of match time (`GAME.MATCH_DURATION_MS`). `mission:timer { remainingMs, paused, lockdownMs }` goes to both players once per second, and at once when the match pauses or continues. `lockdownMs` is null, or the time left to restart the generator (`MISSION.LOCKDOWN_MS`, 4 minutes, starting at the power failure and ending when the generator runs). At zero the facility locks down and the mission fails (reason LOCKDOWN). The clock and the lockdown only count while both players are connected. When the clock reaches zero the mission fails (reason TIME_UP).
+
+**Power failure.** Starts when the middle of the Explorer is east of `door-security` (settings in `game/missions/`). It happens once. Then: `facility:alarm { active: true }` to both, `facility:updated` to the Operator with `power: false, alarm: true` and every camera `online: false`, the radio signal is WEAK, and the Operator cannot unlock doors (DOOR_POWER_REQUIRED). Cameras answer with an empty feed `{ cameraId, tiles: [], entities: [] }`. When the generator is restored the same events say `active: false`, `power: true` and cameras online, and the signal returns to NORMAL. The alarm is on exactly while the power is out.
+
+**Hazards.** The middle of the Explorer on a hazard tile: 25 damage, then 2 seconds of protection. Hazards do not block movement. Health 0 ends the mission (reason EXPLORER_DOWN).
+
+**Flashlight battery.** Drains over 10 minutes of use; the flashlight switches itself off at 0. `player:state.battery` is whole percent.
+
+**Radio signal.** CRITICAL within 3 tiles (`MISSION.CRITICAL_SIGNAL_RANGE`) of any hazard, measured from tile middle to tile middle; otherwise WEAK while the power is out; otherwise NORMAL. The server decides. When the signal turns CRITICAL, both players in voice get `voice:leave {}` and are removed from voice; voice events are refused with VOICE_UNAVAILABLE until the signal improves, and they have to join again.
+
+**game:ended** (also for ABANDONED):
+```
+{ outcome: SUCCESS | PARTIAL_SUCCESS | FAILURE | ABANDONED,
+  reason: EXTRACTED | TIME_UP | EXPLORER_DOWN | LOCKDOWN | ABANDONED,
+  score, durationMs, health,
+  objectives: [{ key, status, done?, total? }],   // always the four keys, in order; not completed = FAILED (ABANDONED: the status they had)
+  breakdown: [{ key, points, earned, amount? }] }  // always six lines, in order
+```
+- Breakdown keys and points: GENERATOR 500; TERMINALS 150 per log (`amount` = logs); RESEARCH_DATA 100 per sample (`amount` = samples); ESCAPE 500; TIME_BONUS 1 per whole second left (`amount` = seconds); HEALTH_BONUS 3 per health point (`amount` = health). `score` is the sum of `points`. `earned: false` means 0 points. The most a mission can score is 500 + 300 + 300 + 500 + 1200 + 300.
+- Failure keeps GENERATOR, TERMINALS and RESEARCH_DATA points for what was done. ESCAPE, TIME_BONUS and HEALTH_BONUS are 0 unless the Explorer escaped. ABANDONED scores 0 and is not saved as a result.
+- Outcomes: SUCCESS = escaped with every research sample; PARTIAL_SUCCESS = escaped with fewer; FAILURE = time ran out, lockdown, or health reached 0.
+
+**After the mission: back to a lobby.** A room can only hold one match, so when a mission ends (not when it is abandoned) the server makes a new room for the same two players with the same roles and host, nobody ready, status FULL and a new room code. Order of events to each player: `game:ended`, `room:updated` for the finished room (status COMPLETED), then `room:updated` for the new room. From then on the normal lobby events apply: `player:select-role` (swap), `player:ready`, `game:start` (host), `room:leave`. If one player leaves, the other stays in the new room, now WAITING_FOR_PLAYERS and host.
+
+**Reconnect.** Nothing resets. After `session:restored` the server sends that socket `objective:updated` for each objective (with counts), `mission:timer`, `facility:alarm`, and (Operator) `facility:updated` and any unanswered `terminal:request`. Inventory and health are in `session:restored`.
+
+- Match events saved to MatchEvent: POWER_FAILED, POWER_RESTORED (payload `{ remainingMs }`), TERMINAL_APPROVED (`{ terminalId }`), TERMINAL_DOWNLOADED (`{ terminalId, remainingMs }`), MISSION_ENDED (the whole `game:ended` payload). ITEM_COLLECTED is recorded for cards, samples and batteries.
+- A finished mission sets Match to COMPLETED (success, partial) or FAILED, the room to COMPLETED, and saves MatchResult and one ObjectiveProgress per objective.

@@ -2,20 +2,22 @@ import { EVENTS } from '@signal-lost/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Header, Overlay, subscribe, useHold } from '../../game/match-ui.jsx';
 import { renderFeed } from '../../game/render.js';
+import { ObjectivePanel } from '../mission/MissionPanel.jsx';
 import RadioPanel from '../radio/RadioPanel.jsx';
-import { send, useSession } from '../../socket/session.js';
+import { approveTerminal, send, useSession } from '../../socket/session.js';
 import { CELL, drawBlueprint } from './blueprint.js';
 
 export default function OperatorScreen() {
   const mapRef = useRef(null);
   const feedRef = useRef(null);
   const hold = useHold();
-  const { doors, requests, feed, error } = useSession();
+  const { doors, requests, terminalRequests, feed, error, mission } = useSession();
+  const offline = (id) => !mission.power || mission.cameras[id] === false;
   const [map, setMap] = useState(null);
   const [info, setInfo] = useState(null);
   const [selected, setSelected] = useState(null);
-  const data = useRef({ doors, requests, selected });
-  data.current = { doors, requests, selected };
+  const data = useRef({ doors, requests, selected, dark: !mission.power });
+  data.current = { doors, requests, selected, dark: !mission.power };
   const target = useRef(null);
 
   useEffect(() => subscribe((kind, message) => {
@@ -42,7 +44,7 @@ export default function OperatorScreen() {
       const goal = target.current;
       if (goal) shown = shown ? { x: shown.x + (goal.x - shown.x) * 0.4, y: shown.y + (goal.y - shown.y) * 0.4 } : goal;
       const d = data.current;
-      drawBlueprint(ctx, map, { doors: d.doors, explorer: shown, camera: d.selected, requests: d.requests, blink: still || Math.floor(now / 500) % 2 === 0 });
+      drawBlueprint(ctx, map, { doors: d.doors, explorer: shown, camera: d.selected, requests: d.requests, dark: d.dark, blink: still || Math.floor(now / 500) % 2 === 0 });
       frame = requestAnimationFrame(loop);
     };
     frame = requestAnimationFrame(loop);
@@ -52,9 +54,10 @@ export default function OperatorScreen() {
   const cameras = map?.cameras ?? [];
   const camera = cameras.find((c) => c.id === selected);
   const picture = feed && feed.cameraId === selected ? feed : null;
+  const dark = Boolean(selected) && offline(selected); // the selected camera has no power
   useEffect(() => {
-    if (picture && camera) renderFeed(feedRef.current.getContext('2d'), picture, camera);
-  }, [picture, camera]);
+    if (picture && camera && !offline(camera.id)) renderFeed(feedRef.current.getContext('2d'), picture, camera);
+  }, [picture, camera, mission.power, mission.cameras]);
 
   const watch = (id) => {
     setSelected(id);
@@ -81,28 +84,44 @@ export default function OperatorScreen() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-3">
       <div className="w-full max-w-[1280px] border-2 border-metal bg-panel">
-        <Header role="OPERATOR">FACILITY CONTROL · POWER ON</Header>
+        <Header role="OPERATOR">
+          FACILITY CONTROL · {mission.power ? <span className="text-green">POWER ON</span> : <span className="text-[#ff8a70]">POWER FAILURE · ALARM</span>}
+        </Header>
         <div className="grid border-y-2 border-metal lg:grid-cols-[1fr_19rem]">
           <div className="relative self-stretch bg-[#0d2238] p-2">
             <canvas ref={mapRef} onClick={click} className="w-full" aria-label="Facility map with doors, cameras and the Explorer" />
-            <p className="text-xs text-[#8fb6d6]">Diamond: Explorer. Numbers: cameras. Door marked L: locked, electronic. Two posts: open door.</p>
+            <p className="text-xs text-[#8fb6d6]">Diamond: Explorer. Numbers: cameras (X: offline). Door marked L: locked, electronic. Two posts: open door.</p>
+            {mission.alarm && <div className="alarm-frame" aria-hidden="true" />}
             {hold.held && <Overlay title={hold.title}>{hold.text}</Overlay>}
           </div>
           <aside className="flex flex-col gap-3 border-metal p-3 text-sm max-lg:border-t-2 lg:border-l-2">
+            <ObjectivePanel />
+            {terminalRequests.length > 0 && (
+              <div>
+                <h2 className="text-sm">Terminal requests</h2>
+                {terminalRequests.map((r) => (
+                  <div key={r.terminalId} className="border-2 border-amber p-2">
+                    <p className="text-amber" role="alert">Explorer asks for access: {r.name}.</p>
+                    <button className="btn mt-1 w-full" disabled={hold.held} onClick={() => approveTerminal(r.terminalId)}>Approve access</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div>
               <h2 className="text-sm">Cameras</h2>
               <div className="grid grid-cols-5 gap-1">
                 {cameras.map((c) => (
-                  <button key={c.id} onClick={() => watch(c.id)} aria-pressed={c.id === selected} aria-label={`Camera ${c.name}`}
-                    className={`border-2 py-1 font-head ${c.id === selected ? 'border-amber text-amber' : 'border-metal'}`}>{c.id.slice(-1)}</button>
+                  <button key={c.id} onClick={() => watch(c.id)} aria-pressed={c.id === selected} aria-label={`Camera ${c.name}${offline(c.id) ? ' (offline)' : ''}`}
+                    className={`border-2 py-1 font-head ${offline(c.id) ? 'border-[#c4483b] text-[#ff8a70]' : c.id === selected ? 'border-amber text-amber' : 'border-metal'}`}>{offline(c.id) ? 'X' : c.id.slice(-1)}</button>
                 ))}
               </div>
             </div>
-            <figure>
+            <figure className="mx-auto w-44">
               <div className="relative aspect-square border-2 border-metal bg-dark">
-                <canvas ref={feedRef} width={416} height={416} className={`h-full w-full ${picture ? '' : 'invisible'}`} style={{ imageRendering: 'pixelated', filter: 'grayscale(1) sepia(.5) hue-rotate(60deg) brightness(1.5) contrast(1.15)' }} aria-label="Camera picture" />
+                <canvas ref={feedRef} width={416} height={416} className={`h-full w-full ${picture && !dark ? '' : 'invisible'}`} style={{ imageRendering: 'pixelated', filter: 'grayscale(1) sepia(.5) hue-rotate(60deg) brightness(1.5) contrast(1.15)' }} aria-label="Camera picture" />
                 <div className="pointer-events-none absolute inset-0" style={{ background: 'repeating-linear-gradient(transparent 0 3px, rgba(0,0,0,.35) 3px 4px)' }} />
-                {!picture && <p className="absolute inset-0 flex items-center justify-center text-dim">{selected ? 'Tuning…' : 'Choose a camera'}</p>}
+                {!picture && !dark && <p className="absolute inset-0 flex items-center justify-center text-dim">{selected ? 'Tuning…' : 'Choose a camera'}</p>}
+                {dark && <p className="absolute inset-0 flex items-center justify-center px-2 text-center font-head text-[#ff8a70]" role="status">CAMERA OFFLINE · NO POWER</p>}
               </div>
               <figcaption className="text-dim">{camera ? camera.name : 'No signal selected'}</figcaption>
             </figure>

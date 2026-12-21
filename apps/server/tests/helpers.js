@@ -32,8 +32,9 @@ export async function startServer(options = {}) {
     me.send = (event, data = {}) => me.socket.emitWithAck(event, { requestId: randomUUID(), ...data });
     // Waits for an event (already received or still to come) that passes the test.
     me.waitFor = (event, test = () => true, ms = 3000) => new Promise((resolve, reject) => {
+      const failure = new Error(`Timed out waiting for ${event}`); // made here, so the stack names the test line that waited
       const found = () => me.events.find((e) => e.event === event && test(e.payload));
-      const timer = setTimeout(() => { clearInterval(poll); reject(new Error(`Timed out waiting for ${event}`)); }, ms);
+      const timer = setTimeout(() => { clearInterval(poll); reject(failure); }, ms);
       const poll = setInterval(() => { const hit = found(); if (hit) { clearTimeout(timer); clearInterval(poll); resolve(hit.payload); } }, 5);
     });
     me.last = (event) => me.events.findLast((e) => e.event === event)?.payload;

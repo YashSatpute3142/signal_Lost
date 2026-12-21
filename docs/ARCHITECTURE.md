@@ -31,3 +31,12 @@ Operator ◀── player:state (Explorer position only) ───────�
 - Rules for doors and the card are in `apps/server/src/game/systems/doors.js`; camera pictures in `cameras.js`. Both only change or read match state.
 - Screens: `apps/web/src/features/explorer` and `features/operator`; shared parts in `apps/web/src/game/match-ui.jsx`.
 - Explored tiles, visited rooms and unlock requests live in match memory, so they end with the match or a server restart.
+
+## Chat 8: mission engine
+- `packages/game-core/mission-rules/`: pure rules. The mission state machine (`phases.js`), score and outcome (`score.js`), hazard contact and radio signal (`hazards.js`).
+- `apps/server/src/game/missions/`: settings for one facility (which door cuts the power).
+- `apps/server/src/game/systems/mission.js`: what happens every tick (power failure, hazards, battery, generator hold, signal). It changes the match state and returns events. `systems/interactions.js` handles the E key. Neither touches sockets or the database.
+- `modules/sessions/sessions.js` turns those events into messages and saved events, runs the clock, and ends and saves the mission (`finish`).
+- `modules/results/results.js`: `GET /api/results`.
+- Web: `features/mission/` (clock, objectives, notices), `features/results/ResultsScreen.jsx`. The store (`socket/session.js`) keeps `mission`, `hold` and `notice`.
+- Second round: `game/systems/mission.js` also runs the lockdown and generalized holds (generator, terminals); `game/systems/interactions.js` handles terminals, samples and cards. `modules/rooms/rooms.js` has `reopen` (the next lobby), which `sessions.finish` calls; the gateway moves both players' sockets into the new room (`out.moveRoom`). Map doors can name their card with `requires` (checked by `validateMap`).

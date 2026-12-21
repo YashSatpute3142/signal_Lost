@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { startCleanup } from './database/cleanup.js';
 import { createPrismaStore } from './database/store.js';
+import { STUN } from './modules/communication/communication.js';
 
 const { DATABASE_URL, SESSION_SECRET, FRONTEND_URL, PORT = 4000, NODE_ENV } = process.env;
 if (!DATABASE_URL || !FRONTEND_URL || !SESSION_SECRET || SESSION_SECRET.length < 32 || SESSION_SECRET.startsWith('replace-')) {

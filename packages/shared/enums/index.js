@@ -6,6 +6,14 @@ export const MatchStatus = toEnum('RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'A
 export const MatchOutcome = toEnum('SUCCESS', 'PARTIAL_SUCCESS', 'FAILURE', 'ABANDONED');
 export const ObjectiveStatus = toEnum('LOCKED', 'AVAILABLE', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
 export const RadioStatus = toEnum('SENT', 'DELIVERED');
+export const ObjectiveKey = toEnum('GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'EXTRACTION');
+export const ScoreKey = toEnum('GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'ESCAPE', 'TIME_BONUS', 'HEALTH_BONUS');
+export const EndReason = toEnum('EXTRACTED', 'TIME_UP', 'EXPLORER_DOWN', 'LOCKDOWN', 'ABANDONED');
+export const InteractionResult = toEnum('OPEN', 'CLOSED', 'LOCKED', 'PICKED_UP', 'STARTED', 'CANCELLED', 'RESTORED', 'COLLECTED', 'EXTRACTED', 'REQUESTED', 'APPROVED');
+export const MatchEventType = toEnum(
+  'MATCH_STARTED', 'PLAYER_DISCONNECTED', 'PLAYER_RECONNECTED', 'MATCH_ABANDONED', 'ITEM_COLLECTED', 'DOOR_UNLOCKED',
+  'POWER_FAILED', 'POWER_RESTORED', 'TERMINAL_APPROVED', 'TERMINAL_DOWNLOADED', 'MISSION_ENDED'
+);
 export const DoorState = toEnum('LOCKED', 'CLOSED', 'OPEN');
 export const SignalCondition = toEnum('NORMAL', 'WEAK', 'CRITICAL');
 export const SignalType = toEnum('HELP', 'DANGER', 'NEED_POWER', 'OPEN_DOOR', 'FOUND_ITEM', 'FOLLOW_ROUTE', 'STOP', 'EXTRACTION_READY');

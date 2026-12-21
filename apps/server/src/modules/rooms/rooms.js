@@ -88,6 +88,19 @@ export function createRooms(store) {
       return { room, left };
     }),
     leave: (userId) => inOrder(async () => remove(await current(userId), userId)),
+    // After a mission: a fresh lobby with the same players and roles, nobody ready. A room can only hold one
+    // match, so this is a new room with a new code, and the old one stays as the match's history.
+    reopen: (oldRoomId) => inOrder(async () => {
+      const old = await store.updateRoom(oldRoomId, () => {});
+      for (let tries = 0; ; tries++) {
+        try {
+          const room = await store.createRoom({ code: newCode(), hostId: old.hostId, expiresAt: expiry(), players: old.players.map((p) => ({ userId: p.userId, role: p.role })) });
+          return await store.updateRoom(room.id, settle);
+        } catch (error) {
+          if (error.code !== 'P2002' || tries >= 4) throw error;
+        }
+      }
+    }),
     selectRole: (userId, role) => inOrder(async () => edit(await current(userId), userId, (room, me) => {
       if (me.role === role) return;
       const holder = room.players.find((p) => p !== me && p.role === role);

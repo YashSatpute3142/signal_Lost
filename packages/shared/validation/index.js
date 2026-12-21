@@ -25,6 +25,7 @@ export const socketSchemas = Object.freeze({
   'interaction:cancel': request(),
   'door:unlock-request': request({ doorId: id }),
   'door:unlock': request({ doorId: id }),
+  'terminal:approve': request({ terminalId: id }),
   'camera:request': request({ cameraId: id }),
   'radio:send': request({ content: z.string().trim().min(1).max(RADIO.MAX_LENGTH) }),
   'radio:ack': request({ messageId: id }),

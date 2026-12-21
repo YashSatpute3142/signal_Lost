@@ -64,6 +64,38 @@ export function createPrismaStore(db = new PrismaClient()) {
       const match = await tx.match.update({ where: { id: matchId }, data: { status, endedAt } });
       await tx.gameRoom.update({ where: { id: match.roomId }, data: { status: 'COMPLETED' } });
     }),
+    // A finished mission: status, the result, and how each objective ended, all in one transaction.
+    finishMatch: (matchId, { status, endedAt = new Date(), facilityId, result, objectives }) => db.$transaction(async (tx) => {
+      const match = await tx.match.update({ where: { id: matchId }, data: { status, endedAt } });
+      await tx.gameRoom.update({ where: { id: match.roomId }, data: { status: 'COMPLETED' } });
+      await tx.matchResult.create({ data: { matchId, outcome: result.outcome, score: result.score, duration: result.duration } });
+      for (const o of objectives) {
+        const row = await tx.objective.upsert({
+          where: { facilityId_key: { facilityId, key: o.key } },
+          update: { title: o.title, description: o.description, isOptional: o.optional },
+          create: { facilityId, key: o.key, title: o.title, description: o.description, isOptional: o.optional },
+        });
+        await tx.objectiveProgress.create({ data: { matchId, objectiveId: row.id, status: o.status, completedAt: o.completedAt } });
+      }
+    }),
+    // Newest first. Only matches this user played.
+    listResults: async (userId) => (await db.matchResult.findMany({
+      where: { match: { players: { some: { userId } } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: { match: { select: { players: { where: { userId }, select: { role: true } } } } },
+    })).map((r) => ({ matchId: r.matchId, outcome: r.outcome, score: r.score, durationMs: r.duration, createdAt: r.createdAt, role: r.match.players[0].role })),
+    // One result with its details (health, objectives, score breakdown), or null if this user did not play it.
+    findResult: async (matchId, userId) => {
+      const r = await db.matchResult.findFirst({
+        where: { matchId, match: { players: { some: { userId } } } },
+        include: { match: { select: { players: { where: { userId }, select: { role: true } } } } },
+      });
+      if (!r) return null;
+      const ended = await db.matchEvent.findFirst({ where: { matchId, eventType: 'MISSION_ENDED' }, orderBy: { createdAt: 'desc' } });
+      const { health = null, objectives = [], breakdown = [] } = ended?.payload ?? {};
+      return { matchId, outcome: r.outcome, score: r.score, durationMs: r.duration, createdAt: r.createdAt, role: r.match.players[0].role, health, objectives, breakdown };
+    },
     addMatchEvent: (matchId, { eventType, actorId = null, payload = {} }) => db.matchEvent.create({ data: { matchId, eventType, actorId, payload } }),
 
     addRadioMessage: (data) => db.radioMessage.create({ data }),

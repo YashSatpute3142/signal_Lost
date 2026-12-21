@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadMap, testMap, validateMap } from '../index.js';
+import { DEFAULT_CARD, cardFor, loadMap, testMap, validateMap } from '../index.js';
 
 const broken = (change) => {
   const copy = structuredClone(testMap);
@@ -32,3 +32,41 @@ describe('map checker', () => {
     expect(validateMap(null)).toHaveLength(1);
   });
 });
+
+describe('map checker: cards, samples and terminals', () => {
+  it('allows more cards, research samples and terminals than the minimum', () => {
+    expect(broken((m) => {
+      m.objects.push({ id: 'access-card-2', type: 'ACCESS_CARD', x: 14, y: 2 }); // behind the door the first card opens
+      m.objects.push({ id: 'research-data-2', type: 'RESEARCH_DATA', x: 9, y: 7 });
+      m.objects.push({ id: 'terminal-2', type: 'TERMINAL', x: 4, y: 6 });
+    })).toBe('');
+  });
+
+  it('lets a door name the card that opens it', () => {
+    expect(cardFor({ id: 'd' })).toBe(DEFAULT_CARD);
+    expect(cardFor({ id: 'd', requires: 'access-card-2' })).toBe('access-card-2');
+    expect(broken((m) => {
+      m.objects.push({ id: 'access-card-2', type: 'ACCESS_CARD', x: 14, y: 2 });
+      m.doors[1].requires = 'access-card'; // said out loud, same as the default
+    })).toBe('');
+  });
+
+  it('rejects a locked door that needs a card that is not on the map', () => {
+    expect(broken((m) => { m.doors[1].requires = 'access-card-9'; })).toContain('needs a card that is not on the map');
+  });
+
+  it('rejects a card that can only be reached through the door it opens', () => {
+    const errors = broken((m) => {
+      m.objects.push({ id: 'access-card-2', type: 'ACCESS_CARD', x: 14, y: 2 });
+      m.doors[1].requires = 'access-card-2'; // the door needs the card, and the card is behind the door
+    });
+    expect(errors).toContain('behind a locked door');
+    expect(errors).toContain('access-card-2');
+  });
+
+  it('still needs one card and one research sample', () => {
+    expect(broken((m) => { m.objects = m.objects.filter((o) => o.type !== 'ACCESS_CARD'); })).toContain('Expected at least 1 of ACCESS_CARD');
+    expect(broken((m) => { m.objects = m.objects.filter((o) => o.type !== 'RESEARCH_DATA'); })).toContain('Expected at least 1 of RESEARCH_DATA');
+  });
+});
+

@@ -1,5 +1,6 @@
 import { EVENTS, GAME } from '@signal-lost/shared';
 import { useState } from 'react';
+import { MissionClock } from '../features/mission/MissionPanel.jsx';
 import { live, send, useSession } from '../socket/session.js';
 
 export function Header({ role, children }) {
@@ -7,7 +8,7 @@ export function Header({ role, children }) {
   return (
     <header className="flex items-center justify-between gap-3 px-3 py-2 font-head text-sm">
       <span className="text-amber">{role}</span>
-      <span className="text-dim">{children}</span>
+      <span className="flex items-center gap-3"><MissionClock /><span className="text-dim">{children}</span></span>
       {sure ? (
         <span>
           Leave? <button className="text-amber hover:underline" onClick={() => send(EVENTS.ROOM_LEAVE)}>[YES]</button>{' '}

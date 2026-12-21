@@ -1,8 +1,12 @@
-import { ErrorCode, EVENTS, GAME, PlayerRole } from '@signal-lost/shared';
+import { ErrorCode, EVENTS, GAME, InteractionResult, MatchEventType, MatchOutcome, OBJECTIVES, ObjectiveKey, ObjectiveStatus, PlayerRole, SignalCondition } from '@signal-lost/shared';
+import { MissionPhase, missionOutcome, moveTo, objectiveList, scoreMission } from '@signal-lost/game-core';
 import { createLoop } from '../../game/engine/loop.js';
 import { advance } from '../../game/engine/simulate.js';
+import { missionFor } from '../../game/missions/index.js';
 import { cameraFeed } from '../../game/systems/cameras.js';
-import { interact, requestUnlock, unlock } from '../../game/systems/doors.js';
+import { requestUnlock, unlock } from '../../game/systems/doors.js';
+import { interact } from '../../game/systems/interactions.js';
+import { approveTerminal, cancelHold, tickMission } from '../../game/systems/mission.js';
 import { createMatchState, explorerPayload, facilityPayload, operatorPayload, restoredPayload } from '../../game/state/match-state.js';
 import { createCommunication } from '../communication/communication.js';
 import { RoomError } from '../rooms/rooms.js';
@@ -13,7 +17,7 @@ const MAX_QUEUE = 8; // inputs waiting for their turn; more than this are droppe
 
 // Owns every running match: the state, the input queues, the tick loop and the disconnect rules.
 // `out` is how it talks to players: { online, toUser, toSocket }.
-export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNECT_GRACE_MS, loopOptions = {}, testSignal, iceServers }) {
+export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNECT_GRACE_MS, matchDurationMs = GAME.MATCH_DURATION_MS, lockdownMs, loopOptions = {}, testSignal, iceServers }) {
   const comms = createCommunication({ store, out, iceServers });
   const byMatch = new Map();
   const byUser = new Map();
@@ -45,9 +49,16 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         session.elapsedMs += TICK_MS;
         const explorer = explorerOf(session);
         const { processed, moved } = advance(session.map, session.state, explorer.queue.shift());
-        if (processed || moved || session.dirty) publish(session, moved || session.dirty);
+        const reason = applyEvents(session, tickMission(session.map, session.config, session.state)) ?? (remainingMs(session) <= 0 ? 'TIME_UP' : null);
+        if (reason) {
+          finish(session, reason).catch((e) => console.error(e));
+          continue;
+        }
+        tellTimer(session, false);
+        if (processed || moved || session.dirty || session.batteryChanged) publish(session, moved || session.dirty);
         if (moved || session.dirty) sendFeed(session);
         session.dirty = false;
+        session.batteryChanged = false;
       } catch (e) {
         console.error(e);
       }
@@ -55,6 +66,92 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     stats.ticks += 1;
     stats.lastTickMs = performance.now() - started;
     stats.maxTickMs = Math.max(stats.maxTickMs, stats.lastTickMs);
+  }
+
+  const remainingMs = (session) => Math.max(0, session.durationMs - session.elapsedMs);
+  const toPlayers = (session, event, payload) => {
+    for (const p of session.players) if (p.connected) out.toUser(p.userId, event, payload);
+  };
+
+  // The countdown goes out once per second, and at once when the match pauses or continues.
+  function tellTimer(session, force) {
+    const second = Math.ceil(remainingMs(session) / 1000);
+    if (!force && second === session.lastSecond) return;
+    session.lastSecond = second;
+    toPlayers(session, EVENTS.MISSION_TIMER, { remainingMs: Math.round(remainingMs(session)), paused: session.status !== 'RUNNING', lockdownMs: lockdownOf(session) });
+  }
+
+  // Time left to restart the generator, or null when there is no lockdown running.
+  const lockdownOf = (session) => (session.state.mission.lockdownMs === null ? null : Math.round(session.state.mission.lockdownMs));
+
+  function tellFacility(session) {
+    const operator = operatorOf(session);
+    if (operator.connected) out.toUser(operator.userId, EVENTS.FACILITY_UPDATED, facilityPayload(session.map, session.state));
+  }
+
+  // Turns what the mission rules did into messages and saved events. Returns the reason the mission ended, if it did.
+  function applyEvents(session, events) {
+    let reason = null;
+    const explorer = explorerOf(session);
+    const toExplorer = (payload) => explorer.connected && out.toUser(explorer.userId, EVENTS.INTERACTION_RESULT, payload);
+    for (const event of events) {
+      switch (event.type) {
+        case 'OBJECTIVE': {
+          // key and status, and done and total for counted objectives
+          toPlayers(session, EVENTS.OBJECTIVE_UPDATED, { key: event.key, status: event.status, ...(event.total === undefined ? {} : { done: event.done, total: event.total }) });
+          break;
+        }
+        case 'TERMINAL_REQUEST': {
+          const operator = operatorOf(session);
+          if (operator.connected) out.toUser(operator.userId, EVENTS.TERMINAL_REQUEST, { terminalId: event.objectId, name: event.name });
+          break;
+        }
+        case 'TERMINAL_APPROVED':
+          toExplorer({ objectId: event.objectId, result: InteractionResult.APPROVED });
+          record(session, MatchEventType.TERMINAL_APPROVED, operatorOf(session).userId, { terminalId: event.objectId });
+          break;
+        case 'COLLECTED':
+          toExplorer({ objectId: event.objectId, result: InteractionResult.COLLECTED });
+          break;
+        case 'TERMINAL_DOWNLOADED':
+          record(session, MatchEventType.TERMINAL_DOWNLOADED, explorer.userId, { terminalId: event.objectId, remainingMs: Math.round(remainingMs(session)) });
+          break;
+        case 'POWER':
+          toPlayers(session, EVENTS.FACILITY_ALARM, { active: !event.power });
+          tellFacility(session);
+          session.dirty = true;
+          record(session, event.power ? MatchEventType.POWER_RESTORED : MatchEventType.POWER_FAILED, explorer.userId, { remainingMs: Math.round(remainingMs(session)) });
+          break;
+        case 'HOLD':
+          toExplorer({ objectId: event.objectId, result: InteractionResult.STARTED, progress: event.progress });
+          break;
+        case 'HOLD_CANCELLED':
+          toExplorer({ objectId: event.objectId, result: InteractionResult.CANCELLED });
+          break;
+        case 'RESTORED':
+          toExplorer({ objectId: event.objectId, result: InteractionResult.RESTORED, progress: 1 });
+          break;
+        case 'ITEM':
+          session.dirty = true;
+          record(session, MatchEventType.ITEM_COLLECTED, explorer.userId, { objectId: event.objectId });
+          break;
+        case 'BATTERY':
+          session.batteryChanged = true;
+          break;
+        case 'DAMAGE':
+          session.dirty = true;
+          break;
+        case 'SIGNAL':
+          session.dirty = true;
+          if (event.condition === SignalCondition.CRITICAL) comms.dropVoice(session);
+          break;
+        case 'FINISH':
+          reason = event.reason;
+          break;
+        default:
+      }
+    }
+    return reason;
   }
 
   // The Explorer needs every processed input (to line up their prediction). The Operator only needs changes.
@@ -109,13 +206,35 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     player.socketId = null;
     player.queue.length = 0;
     if (session.status === 'RUNNING') session.status = 'PAUSED';
+    // Nobody keeps a half-finished hold while the match is paused.
+    const events = [];
+    cancelHold(session.state, events);
+    applyEvents(session, events);
+    tellTimer(session, true);
     clearTimeout(player.timer);
     player.timer = setTimeout(() => abandon(session, 'TIMEOUT', player.userId), graceMs);
     player.timer.unref?.();
   }
 
-  async function abandon(session, reason, actorId) {
-    if (session.ended) return;
+  // After a refresh or reconnect the player gets the mission as it stands now: objectives, timer, alarm, power.
+  function sendMission(session, player, socketId) {
+    for (const objective of objectiveList(session.state.mission)) out.toSocket(socketId, EVENTS.OBJECTIVE_UPDATED, objective);
+    out.toSocket(socketId, EVENTS.MISSION_TIMER, { remainingMs: Math.round(remainingMs(session)), paused: session.status !== 'RUNNING', lockdownMs: lockdownOf(session) });
+    out.toSocket(socketId, EVENTS.FACILITY_ALARM, { active: session.state.facility.alarm });
+    if (player.role === PlayerRole.OPERATOR) {
+      out.toSocket(socketId, EVENTS.FACILITY_UPDATED, facilityPayload(session.map, session.state));
+      // Requests the Operator has not answered yet come back too.
+      for (const [terminalId, status] of Object.entries(session.state.terminals)) {
+        if (status !== 'REQUESTED') continue;
+        const terminal = session.map.objects.find((o) => o.id === terminalId);
+        const room = session.map.rooms.find((r) => terminal.x >= r.x && terminal.x < r.x + r.w && terminal.y >= r.y && terminal.y < r.y + r.h);
+        out.toSocket(socketId, EVENTS.TERMINAL_REQUEST, { terminalId, name: `${room?.name ?? 'Facility'} terminal` });
+      }
+    }
+  }
+
+  // Takes a match out of the running list, whatever way it ended.
+  function release(session) {
     session.ended = true;
     byMatch.delete(session.matchId);
     session.timers.forEach(clearTimeout);
@@ -124,15 +243,65 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       if (byUser.get(p.userId) === session) byUser.delete(p.userId);
     }
     if (byMatch.size === 0) loop.stop();
+  }
+
+  async function abandon(session, reason, actorId) {
+    if (session.ended) return;
+    release(session);
     try {
-      await record(session, 'MATCH_ABANDONED', actorId, { reason });
+      await record(session, MatchEventType.MATCH_ABANDONED, actorId, { reason });
       await store.endMatch(session.matchId, { status: 'ABANDONED' });
     } catch (e) {
       console.error(e);
     }
-    const ended = { outcome: 'ABANDONED', score: 0, durationMs: Math.round(session.elapsedMs), objectives: [], health: session.state.explorer.health };
+    const { breakdown } = scoreMission({ generator: false, terminals: 0, samples: 0, escaped: false, remainingMs: 0, health: session.state.explorer.health });
+    const ended = {
+      outcome: MatchOutcome.ABANDONED, reason: 'ABANDONED', score: 0, durationMs: Math.round(session.elapsedMs),
+      objectives: objectiveList(session.state.mission), health: session.state.explorer.health, breakdown,
+    };
     for (const p of session.players) out.toUser(p.userId, EVENTS.GAME_ENDED, ended);
     announce(session);
+  }
+
+  // The mission is over: extraction, time up, lockdown or the Explorer went down. Score it, save it, tell both players,
+  // then put both players back in a fresh lobby so they can play again or leave.
+  async function finish(session, reason) {
+    if (session.ended) return;
+    release(session);
+    const { state } = session;
+    const escaped = reason === 'EXTRACTED';
+    if (!escaped) moveTo(state.mission, MissionPhase.FAILED);
+    const { counts } = state.mission;
+    const done = (key) => state.mission.objectives[key] === ObjectiveStatus.COMPLETED;
+    const samples = counts[ObjectiveKey.RESEARCH_DATA];
+    const logs = counts[ObjectiveKey.TERMINALS];
+    const outcome = missionOutcome({ escaped, samples: samples.done, totalSamples: samples.total });
+    const { score, breakdown } = scoreMission({
+      generator: done(ObjectiveKey.GENERATOR), terminals: logs.done, samples: samples.done,
+      escaped, remainingMs: remainingMs(session), health: state.explorer.health,
+    });
+    // An objective that was not completed is failed, including the optional one and a half-finished count.
+    const objectives = objectiveList(state.mission).map((o) => ({ ...o, status: o.status === ObjectiveStatus.COMPLETED ? o.status : ObjectiveStatus.FAILED }));
+    const ended = { outcome, reason, score, durationMs: Math.round(session.elapsedMs), objectives, health: state.explorer.health, breakdown };
+    try {
+      await store.finishMatch(session.matchId, {
+        status: outcome === MatchOutcome.FAILURE ? 'FAILED' : 'COMPLETED',
+        facilityId: session.map.id,
+        result: { outcome, score, duration: ended.durationMs },
+        objectives: OBJECTIVES.map((o) => ({ ...o, status: objectives.find((x) => x.key === o.key).status, completedAt: state.mission.completedAt?.[o.key] ?? null })),
+      });
+      await record(session, MatchEventType.MISSION_ENDED, null, ended);
+    } catch (e) {
+      console.error(e);
+    }
+    for (const p of session.players) out.toUser(p.userId, EVENTS.GAME_ENDED, ended);
+    announce(session);
+    // The next lobby: the same two players and roles, nobody ready, a new room code.
+    try {
+      out.moveRoom(session.players.map((p) => p.userId), session.roomId, await rooms.reopen(session.roomId));
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   return {
@@ -155,22 +324,29 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         status: 'RUNNING',
         log: [],
         timers: new Set(),
+        config: { ...missionFor(facility.id), ...(lockdownMs ? { lockdownMs } : {}) }, // lockdownMs: a short one for tests
+        durationMs: matchDurationMs,
+        lastSecond: Math.ceil(matchDurationMs / 1000),
         elapsedMs: 0,
         dirty: false,
+        batteryChanged: false,
         ended: false,
         players: room.players.map((p) => ({
           userId: p.userId, username: p.username, role: p.role,
           connected: true, socketId: null, queue: [], lastSeq: 0, timer: null, watching: null, voice: null,
         })),
       };
-      if (testSignal) session.state.signal = testSignal;
+      if (testSignal) {
+        session.state.signal = testSignal;
+        session.state.signalPinned = testSignal;
+      }
       byMatch.set(matchId, session);
       for (const p of session.players) byUser.set(p.userId, session);
       for (const p of session.players) if (!out.online(p.userId)) markOffline(session, p);
       loop.start();
       for (const p of session.players) out.toUser(p.userId, EVENTS.GAME_STARTED, { matchId, role: p.role });
       announce(session);
-      record(session, 'MATCH_STARTED', user.id, { facility: facility.id, version: facility.version });
+      record(session, MatchEventType.MATCH_STARTED, user.id, { facility: facility.id, version: facility.version });
     },
 
     // A socket of this player connected (first visit, refresh or network drop).
@@ -178,12 +354,13 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       const session = byUser.get(userId);
       if (!session) return;
       const player = playerOf(session, userId);
-      if (!player.connected) record(session, 'PLAYER_RECONNECTED', userId);
+      if (!player.connected) record(session, MatchEventType.PLAYER_RECONNECTED, userId);
       clearTimeout(player.timer);
       player.timer = null;
       player.connected = true;
       if (session.status === 'PAUSED' && session.players.every((p) => p.connected)) session.status = 'RUNNING';
       announce(session);
+      tellTimer(session, true);
       out.toUser(userId, EVENTS.GAME_STARTED, { matchId: session.matchId, role: player.role });
     },
 
@@ -193,7 +370,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       const player = session && playerOf(session, userId);
       if (!player?.connected) return;
       markOffline(session, player);
-      record(session, 'PLAYER_DISCONNECTED', userId);
+      record(session, MatchEventType.PLAYER_DISCONNECTED, userId);
       announce(session);
     },
 
@@ -210,6 +387,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         ...restoredPayload(player.role, session.matchId, session.map, session.state),
         radioLog: comms.log(session, player.role),
       });
+      sendMission(session, player, socketId);
     },
 
     // Called for every player:input. Never throws: bad input is simply ignored.
@@ -238,13 +416,25 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
 
     interact(userId, objectId) {
       const session = acting(userId, PlayerRole.EXPLORER);
-      const { doorId, ...result } = interact(session.map, session.state, objectId);
+      const { result, doorId, events } = interact(session.map, session.state, objectId);
       out.toUser(userId, EVENTS.INTERACTION_RESULT, result);
       if (doorId) doorChanged(session, doorId);
-      else if (result.result === 'PICKED_UP') {
-        session.dirty = true;
-        record(session, 'ITEM_COLLECTED', userId, { objectId });
-      }
+      const reason = applyEvents(session, events);
+      return reason ? finish(session, reason) : undefined;
+    },
+
+    // The Explorer let go of E.
+    cancelInteraction(userId) {
+      const session = acting(userId, PlayerRole.EXPLORER);
+      const events = [];
+      cancelHold(session.state, events);
+      applyEvents(session, events);
+    },
+
+    // The Operator approves a terminal request. The Explorer is told and can hold E to download.
+    terminalApprove(userId, terminalId) {
+      const session = acting(userId, PlayerRole.OPERATOR);
+      applyEvents(session, approveTerminal(session.state, terminalId));
     },
 
     requestUnlock(userId, doorId) {
@@ -257,7 +447,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       const session = acting(userId, PlayerRole.OPERATOR);
       if (!unlock(session.map, session.state, doorId)) return;
       doorChanged(session, doorId);
-      record(session, 'DOOR_UNLOCKED', userId, { doorId });
+      record(session, MatchEventType.DOOR_UNLOCKED, userId, { doorId });
     },
 
     camera(userId, socketId, cameraId) {

@@ -36,9 +36,9 @@ export const Menu = () => {
 export const HowTo = () => (
   <Page title="HOW TO PLAY">
     <h2>Explorer</h2>
-    <p>You are inside the facility and see only what is near you. Find the access card, restart the generator and reach extraction within 20 minutes.</p>
+    <p>You are inside the facility and see only what is near you. Find the access card, restart the generator and reach extraction within 20 minutes. Passing the security door cuts the power: the alarm sounds and the cameras go dark. Hold E at the generator for 5 seconds to restart it. Take the research data if you can, then press E at extraction. Hazards hurt, and the radio fails near them.</p>
     <h2>Operator</h2>
-    <p>You see the whole map and control the electronic doors, but cannot go inside. Guide the Explorer by radio.</p>
+    <p>You see the whole map and control the electronic doors, but cannot go inside. Guide the Explorer by radio. When the power is out your cameras are off.</p>
     <h2>Test walk keys</h2>
     <p>WASD or arrows: move. Space: sprint. F: flashlight. Esc: pause.</p>
     <Back />

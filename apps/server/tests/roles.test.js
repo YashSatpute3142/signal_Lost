@@ -54,7 +54,7 @@ describe('access card and security door', () => {
     expect((await use(ex, 'access-card')).ok).toBe(false); // only once
     expect((await op.send('door:unlock', { doorId: 'door-security' })).ok).toBe(true);
     expect(await op.waitFor('door:updated')).toEqual({ doorId: 'door-security', state: 'CLOSED' });
-    expect((await op.waitFor('facility:updated')).doors.find((d) => d.id === 'door-security').state).toBe('CLOSED');
+    expect((await op.waitFor('facility:updated', (f) => f.doors.find((d) => d.id === 'door-security').state === 'CLOSED')).power).toBe(true);
     await walk(ex, 1, 0, 14);
     expect((await use(ex, 'door-security')).ok).toBe(true);
     await walk(ex, 1, 0, 10);

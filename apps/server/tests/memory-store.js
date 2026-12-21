@@ -48,6 +48,22 @@ export function memoryStore() {
       Object.assign(match, { status, endedAt });
       rooms.get(match.roomId).status = 'COMPLETED';
     },
+    finishMatch: async (matchId, { status, endedAt = new Date(), result, objectives }) => {
+      const match = matches.find((m) => m.id === matchId);
+      Object.assign(match, { status, endedAt, result: { ...result, createdAt: endedAt }, objectives });
+      rooms.get(match.roomId).status = 'COMPLETED';
+    },
+    listResults: async (userId) => matches
+      .filter((m) => m.result && rooms.get(m.roomId).players.some((p) => p.userId === userId))
+      .map((m) => ({ matchId: m.id, outcome: m.result.outcome, score: m.result.score, durationMs: m.result.duration, createdAt: m.result.createdAt, role: rooms.get(m.roomId).players.find((p) => p.userId === userId).role }))
+      .reverse(),
+    findResult: async (matchId, userId) => {
+      const match = matches.find((m) => m.id === matchId);
+      const player = match?.result && rooms.get(match.roomId).players.find((p) => p.userId === userId);
+      if (!player) return null;
+      const { health = null, objectives = [], breakdown = [] } = match.events.findLast((e) => e.eventType === 'MISSION_ENDED')?.payload ?? {};
+      return { matchId, outcome: match.result.outcome, score: match.result.score, durationMs: match.result.duration, createdAt: match.result.createdAt, role: player.role, health, objectives, breakdown };
+    },
     addRadioMessage: async () => {},
     markRadioDelivered: async () => {},
     addMatchEvent: async (matchId, event) => {

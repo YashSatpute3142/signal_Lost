@@ -7,8 +7,10 @@ import { fadeTiles } from '../../game/light.js';
 import { Header, Overlay, subscribe, useHold } from '../../game/match-ui.jsx';
 import { createPredictor } from '../../game/prediction.js';
 import { renderScene } from '../../game/render.js';
+import { carryText } from '../mission/format.js';
+import { ObjectivePanel } from '../mission/MissionPanel.jsx';
 import RadioPanel from '../radio/RadioPanel.jsx';
-import { send, sendInput, useSession } from '../../socket/session.js';
+import { request, send, sendInput, tell, useSession } from '../../socket/session.js';
 import { useSettings } from '../../settings.js';
 import { findAction } from './actions.js';
 
@@ -29,16 +31,21 @@ export default function ExplorerScreen() {
   const heldRef = useRef(false);
   heldRef.current = hold.held;
   const showFps = useSettings((s) => s.showFps);
-  const [hud, setHud] = useState({ ping: 0, health: 100, light: true, ready: false, battery: 100, card: false, room: null, rooms: [], action: null });
+  const [hud, setHud] = useState({ ping: 0, health: 100, light: true, ready: false, battery: 100, carry: '', room: null, rooms: [], action: null, hold: false, usable: false });
   const actionRef = useRef(null);
   const error = useSession((s) => s.error);
+  const notice = useSession((s) => s.notice);
+  const alarm = useSession((s) => s.mission.alarm);
+  const progress = useSession((s) => s.hold?.progress ?? null);
 
   useEffect(() => {
     const ctx = canvasRef.current.getContext('2d');
     const keys = new Set();
     const fade = new Map();
     const memory = new Map(); // explored tiles, as last seen
-    let info = { card: false, room: null, rooms: [] };
+    let info = { carry: '', room: null, rooms: [] };
+    let pressing = false; // E is held for something that needs holding
+    let eDown = false; // E is physically down
     const predictor = createPredictor();
     const sentAt = new Map();
     let known = buildKnownMap([], []);
@@ -70,7 +77,7 @@ export default function ExplorerScreen() {
       if (data.exploredTiles) memory.clear();
       for (const tile of [...(data.exploredTiles ?? []), ...data.visibleTiles]) memory.set(`${tile.x},${tile.y}`, tile);
       info = {
-        card: data.inventory.includes('access-card'),
+        carry: carryText(data.inventory),
         room: data.discoveredRooms.find((r) => r.id === data.roomId)?.name ?? null,
         rooms: data.discoveredRooms,
       };
@@ -93,17 +100,37 @@ export default function ExplorerScreen() {
 
     const onKeyDown = (event) => {
       if (event.target.tagName === 'INPUT') return keys.clear(); // typing must not move
+      if (event.code === 'KeyE' && !event.repeat) eDown = true;
       if (event.code === 'KeyF' && !event.repeat && ready && !heldRef.current) send(EVENTS.PLAYER_FLASHLIGHT, { on: !light });
-      else if (event.code === 'KeyE' && !event.repeat && !heldRef.current && actionRef.current) {
-        const { id, event: command } = actionRef.current;
-        send(command, command === EVENTS.DOOR_UNLOCK_REQUEST ? { doorId: id } : { objectId: id });
+      else if (event.code === 'KeyE' && !event.repeat && !heldRef.current && actionRef.current?.event) {
+        const { id, event: command, hold: needsHold, done } = actionRef.current;
+        if (needsHold) pressing = true;
+        send(command, command === EVENTS.DOOR_UNLOCK_REQUEST ? { doorId: id } : { objectId: id }).then(() => {
+          if (done && !useSession.getState().error) tell(done);
+        });
       } else if (isGameKey(event.code)) {
         event.preventDefault();
         keys.add(event.code);
       }
     };
-    const onKeyUp = (event) => keys.delete(event.code);
-    const onBlur = () => keys.clear();
+    // Letting go of E, or leaving the window, stops the generator restart.
+    const letGo = () => {
+      if (!pressing) return;
+      pressing = false;
+      request(EVENTS.INTERACTION_CANCEL);
+    };
+    const onKeyUp = (event) => {
+      keys.delete(event.code);
+      if (event.code === 'KeyE') {
+        eDown = false;
+        letGo();
+      }
+    };
+    const onBlur = () => {
+      keys.clear();
+      eDown = false;
+      letGo();
+    };
 
     const loop = (now) => {
       const elapsed = Math.min((now - last) / 1000, 0.25);
@@ -140,20 +167,25 @@ export default function ExplorerScreen() {
       }
       if (now - lastHud > 250) {
         lastHud = now;
-        actionRef.current = ready ? findAction(view, predictor.position) : null;
-        const next = { ping, health, light, battery, ready, ...info, action: actionRef.current?.label ?? null };
+        actionRef.current = ready ? findAction(view, predictor.position, useSession.getState().mission.objectives, useSession.getState().terminals) : null;
+        const next = { ping, health, light, battery, ready, ...info, action: actionRef.current?.label ?? null, hold: Boolean(actionRef.current?.hold), usable: Boolean(actionRef.current?.event) };
         setHud((h) => (Object.keys(next).every((k) => h[k] === next[k] || (k === 'rooms' && h.rooms.length === next.rooms.length)) ? h : next));
       }
       frame = requestAnimationFrame(loop);
     };
 
+    // If the server starts a hold while E is not down (after a refresh, say), let go at once.
+    const stopWatchingHolds = useSession.subscribe((state, previous) => {
+      if (state.hold && !previous.hold && !eDown) request(EVENTS.INTERACTION_CANCEL);
+    });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     frame = requestAnimationFrame(loop);
     return () => {
-      unsubscribe();
+      stopWatchingHolds();
       cancelAnimationFrame(frame);
+      unsubscribe();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -167,7 +199,21 @@ export default function ExplorerScreen() {
         <div className="grid border-y-2 border-metal lg:grid-cols-[1fr_15rem]">
           <div className="relative self-center">
             <canvas ref={canvasRef} className="block aspect-video w-full" aria-label="Facility view" />
-            {hud.action && !hold.held && <p className="absolute bottom-3 left-1/2 -translate-x-1/2 border-2 border-amber bg-dark px-3 py-1 font-head text-sm whitespace-nowrap text-amber">[E] {hud.action}</p>}
+            {alarm && (
+              <>
+                <div className="alarm-frame" aria-hidden="true" />
+                <p role="alert" className="absolute top-3 left-1/2 -translate-x-1/2 border-2 border-[#c4483b] bg-dark px-3 py-1 text-center font-head text-sm text-[#ff8a70]">ALARM · POWER FAILURE</p>
+              </>
+            )}
+            {progress !== null && !hold.held && (
+              <div className="absolute bottom-3 left-1/2 w-72 -translate-x-1/2 border-2 border-amber bg-dark px-3 py-2">
+                <div className="flex justify-between font-head text-sm text-amber"><span>RESTARTING GENERATOR</span><span>{Math.round(progress * 100)}%</span></div>
+                <div className="mt-1 h-3 border-2 border-metal bg-dark" role="progressbar" aria-label="Generator restart" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                  <div className="h-full bg-amber" style={{ width: `${progress * 100}%` }} />
+                </div>
+              </div>
+            )}
+            {hud.action && progress === null && !hold.held && <p className="absolute bottom-3 left-1/2 -translate-x-1/2 border-2 border-amber bg-dark px-3 py-1 font-head text-sm whitespace-nowrap text-amber">{hud.usable ? `${hud.hold ? 'HOLD [E]' : '[E]'} ` : ''}{hud.action}</p>}
             {!hud.ready && !hold.held && <Overlay title="CONNECTING">Waiting for the facility…</Overlay>}
             {hold.held && <Overlay title={hold.title}>{hold.text}</Overlay>}
           </div>
@@ -176,13 +222,14 @@ export default function ExplorerScreen() {
             <Meter label="Battery" value={hud.battery} color="bg-amber" />
             <div>
               <h2 className="text-sm">Carrying</h2>
-              <p className={hud.card ? 'text-green' : 'text-dim'}>{hud.card ? 'Access card' : 'Nothing'}</p>
+              <p className={hud.carry ? 'text-green' : 'text-dim'}>{hud.carry || 'Nothing'}</p>
             </div>
+            <ObjectivePanel />
             <div>
               <h2 className="text-sm">Rooms found</h2>
               <ul>{hud.rooms.map((r) => <li key={r.id} className={r.name === hud.room ? 'text-amber' : ''}>{r.name === hud.room ? '> ' : ''}{r.name}</li>)}</ul>
             </div>
-            <p role="status" className="mt-auto text-amber">{error}</p>
+            <p role="status" className="mt-auto text-amber">{error || notice}</p>
           </aside>
         </div>
         <RadioPanel role="EXPLORER" held={hold.held} />

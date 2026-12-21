@@ -18,6 +18,8 @@ export const EVENTS = Object.freeze({
   INTERACTION_RESULT: 'interaction:result',
   DOOR_UNLOCK_REQUEST: 'door:unlock-request',
   DOOR_UNLOCK: 'door:unlock',
+  TERMINAL_REQUEST: 'terminal:request',
+  TERMINAL_APPROVE: 'terminal:approve',
   DOOR_UPDATED: 'door:updated',
   CAMERA_REQUEST: 'camera:request',
   CAMERA_FEED: 'camera:feed',
