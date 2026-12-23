@@ -17,10 +17,12 @@
     "dev:server": "npm run dev -w @signal-lost/server",
     "db:up": "docker compose up -d",
     "db:migrate": "prisma migrate dev",
-    "test:db": "node scripts/test-db.js"
+    "test:db": "node scripts/test-db.js",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "prisma": "^6.19.3",

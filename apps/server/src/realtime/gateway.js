@@ -45,7 +45,8 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
 
   io.use(async (socket, next) => {
     try {
-      const session = await auth.sessionFrom(socket.request.headers.cookie);
+      const { ticket } = socket.handshake.auth;
+      const session = typeof ticket === 'string' ? await auth.redeem(ticket) : await auth.sessionFrom(socket.request.headers.cookie);
       if (!session) return next(new Error(ErrorCode.UNAUTHENTICATED));
       socket.data = { user: session.user, tokenHash: session.tokenHash, expiresAt: session.expiresAt };
       next();

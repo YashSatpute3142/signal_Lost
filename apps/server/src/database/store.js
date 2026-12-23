@@ -10,6 +10,7 @@ export function createPrismaStore(db = new PrismaClient()) {
   const include = { members: { include: { user: { select: userFields } }, orderBy: { joinedAt: 'asc' } } };
 
   return {
+    ping: () => db.$queryRaw`SELECT 1`,
     createUser: (data) => db.user.create({ data, select: userFields }),
     findUserByEmail: (email) => db.user.findUnique({ where: { email } }),
     createSession: (data) => db.session.create({ data }),

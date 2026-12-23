@@ -28,3 +28,7 @@ Response shape: `{ ok: true, data }` or `{ ok: false, error: { code, message } }
 - `GET /api/results/:matchId`: the same fields plus `health`, `objectives` and `breakdown` (the same shapes as `game:ended`). If the match does not exist or you did not play it: 403 `FORBIDDEN` (the same answer for both).
 - Both need the session cookie (401 `UNAUTHENTICATED`) and allow 30 requests per minute per user (429 `RATE_LIMITED`).
 - `durationMs` is match time, not wall-clock time.
+
+## Added in Chat 10
+- `POST /api/auth/socket-ticket` (session cookie): `{ ok: true, data: { ticket } }`. One use, 30 s, 30 per minute. The socket may send it as `auth.ticket` instead of the cookie (web and server on different sites).
+- `GET /api/health`: `{ status: 'up', database: 'up' }`, or 503 `SERVER_ERROR` when the database is down.

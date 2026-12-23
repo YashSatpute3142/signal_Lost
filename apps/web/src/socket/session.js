@@ -53,7 +53,10 @@ export async function api(path, body) {
 export function signedIn(user) {
   set({ user, checked: true, error: '' });
   socket?.disconnect();
-  socket = io({ transports: ['websocket'] });
+  // Online, the live connection goes straight to the game server and signs in with a one-use ticket.
+  const server = import.meta.env.VITE_SERVER_URL;
+  const ticket = (done) => fetch('/api/auth/socket-ticket', { method: 'POST' }).then((res) => res.json()).then((body) => done({ ticket: body.data?.ticket }), () => done({}));
+  socket = server ? io(server, { transports: ['websocket'], auth: ticket }) : io({ transports: ['websocket'] });
   socket.on('connect', () => set({ connected: true, room: null, error: '' }));
   socket.on('disconnect', () => set({ connected: false }));
   socket.on('connect_error', (e) => set(e.message === 'UNAUTHENTICATED' ? { user: null } : { error: 'Cannot reach the server.' }));

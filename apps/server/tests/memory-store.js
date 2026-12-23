@@ -4,6 +4,7 @@ export function memoryStore() {
   const open = (r) => ['WAITING_FOR_PLAYERS', 'FULL', 'READY'].includes(r.status);
   const name = (id) => users.find((u) => u.id === id).username;
   return {
+    async ping() {},
     matches,
     rooms,
     sessions,

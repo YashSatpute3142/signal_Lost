@@ -16,7 +16,7 @@ export async function startServer(options = {}) {
   async function player(name) {
     const res = await fetch(`${url}/api/auth/register`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.0.0.${sockets.length + 1}` },
       body: JSON.stringify({ username: name, email: `${name}@test.dev`, password: 'password123' }),
     });
     const cookie = res.headers.get('set-cookie').split(';')[0];

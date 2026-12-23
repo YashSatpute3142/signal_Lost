@@ -13,6 +13,13 @@ export function createAuth({ store, secret, production, limit }) {
     const token = readToken(header);
     return token ? store.findSession(hash(token)) : null;
   };
+  // Tickets: one use, 30 s. They let the live connection sign in when the web page is on another site.
+  const tickets = new Map();
+  const redeem = async (ticket) => {
+    const entry = tickets.get(ticket);
+    tickets.delete(ticket);
+    return entry && entry.until > Date.now() ? store.findSession(entry.tokenHash) : null;
+  };
   const cookie = { httpOnly: true, secure: production, sameSite: 'lax', path: '/' };
   const fail = (res, status, code, message) => res.status(status).json({ ok: false, error: { code, message } });
   const dummy = bcrypt.hash('not-a-real-password', 12);
@@ -54,6 +61,15 @@ export function createAuth({ store, secret, production, limit }) {
     if (!session) return fail(res, 401, 'UNAUTHENTICATED', 'Please sign in.');
     res.json({ ok: true, data: session.user });
   });
+  router.post('/socket-ticket', async (req, res) => {
+    const session = await sessionFrom(req.headers.cookie);
+    if (!session) return fail(res, 401, 'UNAUTHENTICATED', 'Please sign in.');
+    if (!limit(`ticket:${session.user.id}`, { max: 30, windowMs: 60000 })) return fail(res, 429, 'RATE_LIMITED', 'Too many attempts. Wait a minute.');
+    for (const [key, t] of tickets) if (t.until <= Date.now()) tickets.delete(key);
+    const ticket = randomBytes(32).toString('base64url');
+    tickets.set(ticket, { tokenHash: session.tokenHash, until: Date.now() + 30000 });
+    res.json({ ok: true, data: { ticket } });
+  });
   router.post('/logout', async (req, res) => {
     const session = await sessionFrom(req.headers.cookie);
     if (session) {
@@ -63,5 +79,5 @@ export function createAuth({ store, secret, production, limit }) {
     res.clearCookie(COOKIE, cookie).json({ ok: true, data: null });
   });
 
-  return { router, sessionFrom };
+  return { router, sessionFrom, redeem };
 }

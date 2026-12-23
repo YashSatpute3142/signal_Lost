@@ -80,14 +80,16 @@ export function createCommunication({ store, out, iceServers = [{ urls: STUN }] 
         return copy;
       }),
 
-    join(s, me, socketId) {
+    async join(s, me, socketId) {
+      // Fetched first, so the passwords are ready before the other browser is told to connect.
+      const ice = typeof iceServers === 'function' ? await iceServers() : iceServers;
       if (s.state.signal === SignalCondition.CRITICAL) throw new RoomError('VOICE_UNAVAILABLE', 'The signal is too weak for voice.');
       leaveVoice(s, me);
       me.voice = socketId;
       const peer = peerOf(s, me);
       const info = (p) => ({ peerRole: peerOf(s, p).role, initiator: p.role === PlayerRole.EXPLORER });
       if (peer.voice) for (const p of [me, peer]) out.toSocket(p.voice, EVENTS.VOICE_PEER_READY, info(p));
-      return { ...info(me), peerJoined: Boolean(peer.voice), iceServers };
+      return { ...info(me), peerJoined: Boolean(peer.voice), iceServers: ice };
     },
 
     leave(s, me, socketId) {
