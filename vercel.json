@@ -3,7 +3,7 @@
   "buildCommand": "npm run build -w @signal-lost/web",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://RENDER-NAME.onrender.com/api/:path*" },
+    { "source": "/api/:path*", "destination": "https://signal-lost-h736.onrender.com/api/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [{ "source": "/(.*)", "headers": [
