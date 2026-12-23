@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PlayerRole, SignalType } from '../enums/index.js';
+import { Difficulty, PlayerRole, SignalType } from '../enums/index.js';
 import { RADIO } from '../constants/index.js';
 
 const id = z.string().min(1).max(64);
@@ -12,6 +12,7 @@ export const socketSchemas = Object.freeze({
   'room:create': request({ preferredRole: role.optional() }),
   'room:join': request({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{6}$/) }),
   'room:leave': request(),
+  'room:select-difficulty': request({ difficulty: z.enum(Object.values(Difficulty)) }),
   'player:select-role': request({ role }),
   'player:ready': request({ ready: z.boolean() }),
   'game:start': request(),

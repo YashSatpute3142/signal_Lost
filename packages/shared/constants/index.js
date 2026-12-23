@@ -7,12 +7,22 @@ export const GAME = Object.freeze({
   RECONNECT_GRACE_MS: 60 * 1000,
 });
 
+// The three difficulty levels. Only the time changes; the keys are part of the contract.
+export const DIFFICULTY = Object.freeze({
+  EASY: Object.freeze({ label: 'Easy', matchMs: 20 * 60 * 1000, lockdownMs: 4 * 60 * 1000, scoreMultiplier: 1 }),
+  HARD: Object.freeze({ label: 'Hard', matchMs: 12 * 60 * 1000, lockdownMs: 3 * 60 * 1000, scoreMultiplier: 1.5 }),
+  DEATH: Object.freeze({ label: 'Death', matchMs: 8 * 60 * 1000, lockdownMs: 2 * 60 * 1000, scoreMultiplier: 2 }),
+});
+export const DEFAULT_DIFFICULTY = 'EASY';
+
 export const EXPLORER = Object.freeze({
   MAX_HEALTH: 100,
   WALK_TILES_PER_SECOND: 4,
   SPRINT_TILES_PER_SECOND: 6,
   VISION_RADIUS_LIGHT: 5,
-  VISION_RADIUS_DARK: 2,
+  VISION_RADIUS_DARK: 1.5, // flashlight off or battery empty: only the tiles right around you
+  VISION_AMBIENT_RADIUS: 1.5, // with the flashlight on, the tiles right around the Explorer are always seen
+  VISION_CONE_HALF_ANGLE_DEG: 40, // the flashlight beam is 80 degrees wide, in the direction the Explorer faces
   FLASHLIGHT_DURATION_MS: 10 * 60 * 1000,
   SPARE_BATTERY_COUNT: 2,
   SPARE_BATTERY_PERCENT: 50,

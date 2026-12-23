@@ -1,4 +1,4 @@
-import { TICK_SECONDS, getVisionRadius, movePlayer } from '@signal-lost/game-core';
+import { TICK_SECONDS, facingFor, getVisionCone, getVisionRadius, movePlayer } from '@signal-lost/game-core';
 import { EVENTS, GAME, PlayerRole } from '@signal-lost/shared';
 import { useEffect, useRef, useState } from 'react';
 import { isGameKey, readInput } from '../../game/input.js';
@@ -11,15 +11,17 @@ import { carryText } from '../mission/format.js';
 import { ObjectivePanel } from '../mission/MissionPanel.jsx';
 import RadioPanel from '../radio/RadioPanel.jsx';
 import { request, send, sendInput, tell, useSession } from '../../socket/session.js';
-import { useSettings } from '../../settings.js';
+import { reducedMotion, useSettings } from '../../settings.js';
 import { findAction } from './actions.js';
+import { footstep, play } from '../../audio/engine.js';
+import { soundForHurt, soundForLight } from '../../audio/events.js';
 
 function Meter({ label, value, color }) {
   return (
     <div>
       <div className="flex justify-between font-head"><span className="text-amber">{label}</span><span>{Math.round(value)}</span></div>
-      <div className="h-3 border-2 border-metal bg-dark" role="meter" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
-        <div className={`h-full ${color}`} style={{ width: `${value}%` }} />
+      <div className="meter" role="meter" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100} style={{ '--seg': color }}>
+        {Array.from({ length: 20 }, (_, i) => <i key={i} className={value > i * 5 ? 'on' : ''} />)}
       </div>
     </div>
   );
@@ -58,10 +60,12 @@ export default function ExplorerScreen() {
     let previous = null;
     let shown = null;
     let offset = { x: 0, y: 0 }; // a correction that fades away instead of a visible jump
-    let facing = { x: 0, y: 1 };
+    let facing = 'down';
     let last = performance.now();
     let owed = 0;
     let lastHud = 0;
+    let lastFrame = 0; // the walking frame last heard, so each footfall sounds once
+    let lastBeat = 0;
     let frame;
 
     // The same movement rules the server uses, run on the part of the map the server showed us.
@@ -71,7 +75,10 @@ export default function ExplorerScreen() {
       if (data.role && data.role !== PlayerRole.EXPLORER) return;
       known = buildKnownMap(data.visibleTiles, data.visibleObjects);
       view = { visibleTiles: data.visibleTiles, visibleObjects: data.visibleObjects };
+      if (ready && data.flashlight !== light) soundForLight(data.flashlight);
+      if (ready && data.health < health) soundForHurt();
       light = data.flashlight;
+      if (kind === 'restored' && data.facing) facing = data.facing;
       battery = data.battery;
       health = data.health;
       if (data.exploredTiles) memory.clear();
@@ -144,8 +151,8 @@ export default function ExplorerScreen() {
           const entry = predictor.push(input, move);
           sentAt.set(entry.sequence, performance.now());
           sendInput({ sequence: entry.sequence, direction: input.direction, sprint: input.sprint });
-          facing = input.direction;
         }
+        facing = facingFor(input.direction, facing);
         owed -= TICK_SECONDS;
       }
       offset = { x: offset.x * Math.exp(-elapsed / 0.08), y: offset.y * Math.exp(-elapsed / 0.08) };
@@ -163,7 +170,16 @@ export default function ExplorerScreen() {
         const radius = getVisionRadius({ flashlightOn: light, battery });
         fadeTiles(fade, view.visibleTiles, elapsed);
         const walking = previous.x !== current.x || previous.y !== current.y;
-        renderScene(ctx, { view, fade, memory, position: shown, camera: shown, scale, radius, facing, step: walking ? Math.floor(now / 130) % 2 : 0 });
+        const walkFrame = Math.floor(now / 110) % 4;
+        if (walking && walkFrame !== lastFrame && walkFrame % 2 === 1) footstep();
+        lastFrame = walkFrame;
+        if (health > 0 && health <= 30 && now - lastBeat > 900) {
+          lastBeat = now;
+          play('heartbeat', { gain: 0.8 });
+        }
+        const calm = reducedMotion();
+        const alarmLevel = useSession.getState().mission.alarm ? (calm ? 1 : 0.55 + 0.45 * Math.sin(now / 190)) : 0;
+        renderScene(ctx, { view, fade, memory, position: shown, camera: shown, scale, radius, facing, beam: Boolean(getVisionCone({ flashlightOn: light, battery, facing })), time: calm ? 0 : now, alarm: alarmLevel, step: walking ? Math.floor(now / 110) % 4 : 0 });
       }
       if (now - lastHud > 250) {
         lastHud = now;
@@ -193,8 +209,8 @@ export default function ExplorerScreen() {
   }, []);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-3">
-      <div className="w-full max-w-[1280px] border-2 border-metal bg-panel">
+    <main className="screen-flat flex flex-col items-center justify-center p-3">
+      <div className="frame">
         <Header role="EXPLORER">{hud.room ?? 'Unmarked passage'}</Header>
         <div className="grid border-y-2 border-metal lg:grid-cols-[1fr_15rem]">
           <div className="relative self-center">
@@ -218,8 +234,8 @@ export default function ExplorerScreen() {
             {hold.held && <Overlay title={hold.title}>{hold.text}</Overlay>}
           </div>
           <aside className="flex flex-col gap-4 border-metal p-3 text-sm max-lg:border-t-2 lg:border-l-2">
-            <Meter label="Health" value={hud.health} color={hud.health > 50 ? 'bg-green' : 'bg-[#c4483b]'} />
-            <Meter label="Battery" value={hud.battery} color="bg-amber" />
+            <Meter label="Health" value={hud.health} color={hud.health > 50 ? '#8fc58a' : '#c4483b'} />
+            <Meter label="Battery" value={hud.battery} color="#e8ac45" />
             <div>
               <h2 className="text-sm">Carrying</h2>
               <p className={hud.carry ? 'text-green' : 'text-dim'}>{hud.carry || 'Nothing'}</p>

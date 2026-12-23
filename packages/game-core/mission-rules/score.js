@@ -8,7 +8,7 @@ export function missionOutcome({ escaped, samples, totalSamples }) {
 
 // Objective points are kept even when the mission fails. Escape, time and health only count for an escape.
 // Every line is always listed, so the results screen can say why a line is zero.
-export function scoreMission({ generator, terminals, samples, escaped, remainingMs, health }) {
+export function scoreMission({ generator, terminals, samples, escaped, remainingMs, health, multiplier = 1 }) {
   const seconds = escaped ? Math.max(0, Math.floor(remainingMs / 1000)) : 0;
   const points = escaped ? Math.max(0, Math.round(health)) : 0;
   const breakdown = [
@@ -19,5 +19,9 @@ export function scoreMission({ generator, terminals, samples, escaped, remaining
     { key: ScoreKey.TIME_BONUS, points: seconds * SCORE.PER_SECOND_LEFT, earned: Boolean(escaped), amount: seconds },
     { key: ScoreKey.HEALTH_BONUS, points: points * SCORE.PER_HEALTH_POINT, earned: Boolean(escaped), amount: points },
   ];
-  return { score: breakdown.reduce((sum, line) => sum + line.points, 0), breakdown };
+  // Shorter levels have less time bonus, so Hard and Death multiply everything earned so far.
+  const subtotal = breakdown.reduce((sum, line) => sum + line.points, 0);
+  const bonus = Math.round(subtotal * (multiplier - 1));
+  breakdown.push({ key: ScoreKey.DIFFICULTY_BONUS, points: bonus, earned: bonus > 0, amount: multiplier });
+  return { score: subtotal + bonus, breakdown };
 }

@@ -6,6 +6,7 @@ export const EVENTS = Object.freeze({
   ROOM_PLAYER_JOINED: 'room:player-joined',
   ROOM_PLAYER_LEFT: 'room:player-left',
   ROOM_UPDATED: 'room:updated',
+  ROOM_SELECT_DIFFICULTY: 'room:select-difficulty',
   PLAYER_SELECT_ROLE: 'player:select-role',
   PLAYER_READY: 'player:ready',
   GAME_START: 'game:start',

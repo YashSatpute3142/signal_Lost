@@ -39,13 +39,29 @@ export function hasLineOfSight(map, doorStates, from, to) {
   return true;
 }
 
-export function getVisibleTiles(map, doorStates, position, radius) {
+// The flashlight beam: only when the light works, in the direction the Explorer faces. Without it: a plain circle.
+export function getVisionCone({ flashlightOn, battery, facing }) {
+  return flashlightOn && battery > 0 && facing ? { facing, halfAngleDeg: EXPLORER.VISION_CONE_HALF_ANGLE_DEG, ambient: EXPLORER.VISION_AMBIENT_RADIUS } : null;
+}
+
+const FACING_ANGLE = { right: 0, down: Math.PI / 2, left: Math.PI, up: -Math.PI / 2 };
+
+// A tile is in the beam when it is close enough to be always seen, or inside the angle the Explorer faces.
+function inBeam(dx, dy, cone) {
+  const distance = Math.hypot(dx, dy);
+  if (distance <= cone.ambient) return true;
+  let turn = Math.abs(Math.atan2(dy, dx) - FACING_ANGLE[cone.facing]);
+  if (turn > Math.PI) turn = 2 * Math.PI - turn;
+  return turn <= (cone.halfAngleDeg * Math.PI) / 180 + 1e-9;
+}
+
+export function getVisibleTiles(map, doorStates, position, radius, cone = null) {
   const origin = { x: Math.floor(position.x), y: Math.floor(position.y) };
   const inRange = [];
   for (let y = origin.y - radius; y <= origin.y + radius; y += 1) {
     for (let x = origin.x - radius; x <= origin.x + radius; x += 1) {
       const inside = y >= 0 && y < map.tiles.length && x >= 0 && x < map.tiles[0].length;
-      if (inside && Math.hypot(x - origin.x, y - origin.y) <= radius) inRange.push({ x, y });
+      if (inside && Math.hypot(x - origin.x, y - origin.y) <= radius && (!cone || inBeam(x - origin.x, y - origin.y, cone))) inRange.push({ x, y });
     }
   }
 
@@ -70,8 +86,8 @@ export function getVisibleTiles(map, doorStates, position, radius) {
 }
 
 // Builds only what the Explorer may receive. Never send the map itself.
-export function getExplorerView({ map, doorStates = {}, position, radius, collectedIds = [] }) {
-  const tiles = getVisibleTiles(map, doorStates, position, radius);
+export function getExplorerView({ map, doorStates = {}, position, radius, cone = null, collectedIds = [] }) {
+  const tiles = getVisibleTiles(map, doorStates, position, radius, cone);
   const visible = new Set(tiles.map(({ x, y }) => `${x},${y}`));
   const isVisible = ({ x, y }) => visible.has(`${x},${y}`);
   const collected = new Set(collectedIds);

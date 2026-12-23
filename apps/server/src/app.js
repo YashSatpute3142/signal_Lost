@@ -8,7 +8,7 @@ import { createRooms } from './modules/rooms/rooms.js';
 import { createResults } from './modules/results/results.js';
 import { createGateway } from './realtime/gateway.js';
 
-export function createApp({ store, secret, origin, production = false, graceMs = GAME.RECONNECT_GRACE_MS, matchDurationMs = GAME.MATCH_DURATION_MS, lockdownMs, maps = FACILITIES, testSignal, iceServers }) {
+export function createApp({ store, secret, origin, production = false, graceMs = GAME.RECONNECT_GRACE_MS, matchDurationMs, lockdownMs, maps = FACILITIES, testSignal, iceServers }) {
   const app = express();
   const limit = createLimiter();
   const auth = createAuth({ store, secret, production, limit });

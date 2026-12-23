@@ -1,4 +1,4 @@
-import { TICK_SECONDS, createDoorStates, getExplorerView, getRoomAt, getVisionRadius, movePlayer, spawnPosition, testMap } from '@signal-lost/game-core';
+import { TICK_SECONDS, createDoorStates, facingFor, getExplorerView, getRoomAt, getVisionCone, getVisionRadius, movePlayer, spawnPosition, testMap } from '@signal-lost/game-core';
 import { GAME } from '@signal-lost/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -22,7 +22,7 @@ export default function Walk() {
     const fade = new Map();
     let position = spawnPosition(testMap);
     let previous = position;
-    let facing = { x: 0, y: 1 };
+    let facing = 'down';
     let light = true;
     let last = performance.now();
     let owed = 0;
@@ -52,7 +52,7 @@ export default function Walk() {
         const input = readInput(held);
         previous = position;
         position = movePlayer({ map: testMap, doorStates, position, ...input }).position;
-        if (input.direction.x || input.direction.y) facing = input.direction;
+        facing = facingFor(input.direction, facing);
         owed -= TICK_SECONDS;
       }
       // Blend between the last two ticks so movement looks smooth at 60 fps.
@@ -66,10 +66,11 @@ export default function Walk() {
         canvas.height = GAME.RENDER_HEIGHT * scale;
       }
       const radius = getVisionRadius({ flashlightOn: light, battery: 100 });
-      const view = getExplorerView({ map: testMap, doorStates, position, radius });
+      const cone = getVisionCone({ flashlightOn: light, battery: 100, facing });
+      const view = getExplorerView({ map: testMap, doorStates, position, radius, cone });
       const moving = previous.x !== position.x || previous.y !== position.y;
       fadeTiles(fade, view.visibleTiles, elapsed);
-      renderScene(ctx, { view, fade, position: shown, camera: shown, scale, radius, facing, step: moving ? Math.floor(now / 130) % 2 : 0 });
+      renderScene(ctx, { view, fade, position: shown, camera: shown, scale, radius, facing, beam: Boolean(cone), time: now, step: moving ? Math.floor(now / 110) % 4 : 0 });
 
       frames += 1;
       const room = testMap.rooms.find((r) => r.id === getRoomAt(testMap, position))?.name ?? 'Doorway';
@@ -96,8 +97,8 @@ export default function Walk() {
   }, []);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-3">
-      <div className="w-full max-w-[1280px] border-2 border-metal bg-panel">
+    <main className="screen-flat flex flex-col items-center justify-center p-3">
+      <div className="frame">
         <header className="flex justify-between px-3 py-2 font-head text-sm">
           <span className="text-amber">TEST WALK</span>
           <span>{hud.room.toUpperCase()}</span>

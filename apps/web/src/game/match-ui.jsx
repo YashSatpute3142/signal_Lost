@@ -7,7 +7,7 @@ export function Header({ role, children }) {
   const [sure, setSure] = useState(false);
   return (
     <header className="flex items-center justify-between gap-3 px-3 py-2 font-head text-sm">
-      <span className="text-amber">{role}</span>
+      <span className="text-amber"><span className="led on" aria-hidden="true" /> {role}</span>
       <span className="flex items-center gap-3"><MissionClock /><span className="text-dim">{children}</span></span>
       {sure ? (
         <span>

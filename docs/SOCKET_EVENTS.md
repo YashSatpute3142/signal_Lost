@@ -19,7 +19,8 @@
 | room:created | server to sender | RoomState |
 | room:player-joined / room:player-left | server to room | { userId, username } |
 | room:updated | server to room | RoomState |
-| game:started | server to each player | { matchId, role } |
+| game:started | server to each player | { matchId, role, difficulty } |
+| room:select-difficulty | client (host) | { requestId, difficulty: EASY, HARD or DEATH }; lobby only; both players become not ready |
 
 RoomState: `{ roomId, code, status, hostId, players: [{ userId, username, role, ready, connected }] }`
 
@@ -98,6 +99,7 @@ player:select-role, player:flashlight, interaction:cancel, radio:ack, radio:stat
 - **session:restored, Explorer:** the Explorer `player:state` fields plus `role` and `matchId`. **Operator:** the Operator `player:state` fields plus `role`, `matchId` and `map: { id, name, version, tiles, rooms, doors: [{id,x,y,state}] }`. See Chat 6 below for cameras.
 - **player:input** has no acknowledgement. The server uses at most one input per tick (20 per second), keeps at most 8 waiting and drops the rest. `sequence` must be higher than the last one received, otherwise the input is ignored. A payload with extra fields (for example a position) is ignored. Only the Explorer's most recent socket (the last one to send session:resume) is listened to. A direction of (0, 0) is never queued: standing still sends nothing.
 - **player:state to the Explorer** is sent only when an input was used or something changed (flashlight), and carries `sequence`, the last input the server used. The client replays the inputs after that number on top of the server position (prediction and correction). **To the Operator** it is sent only when the Explorer moved or changed.
+- **Chat 9:** `room:updated` has `difficulty`; `game:ended` has `difficulty` and a seventh breakdown line `DIFFICULTY_BONUS`; Explorer `player:state` and `session:restored` have `facing` (`up`, `down`, `left`, `right`). `visibleTiles` is only the flashlight beam plus the 1.5 tiles around the Explorer.
 - **player:flashlight** { requestId, on }: Explorer only (FORBIDDEN_ROLE for the Operator). The change arrives in the next player:state.
 - **Disconnects.** When a player's last socket closes, the match pauses (no movement for anyone) and `room:updated` (status STARTED) shows `connected: false` for them. They have 60 seconds (`GAME.RECONNECT_GRACE_MS`). If they return, the match continues. If not, it ends: `game:ended { outcome: ABANDONED, ... }` to both players, the Match becomes ABANDONED and the room COMPLETED.
 - **room:leave during a match** ends the match for both players the same way (outcome ABANDONED).

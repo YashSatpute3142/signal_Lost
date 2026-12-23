@@ -3,6 +3,9 @@ import { create } from 'zustand';
 import { EVENTS, GAME, RADIO } from '@signal-lost/shared';
 import { noticeFor } from '../features/mission/notices.js';
 import { attachVoice, setSignal, stopVoice } from '../features/voice/voice.js';
+import { stopAllLoops } from '../audio/engine.js';
+import { soundForAlarm, soundForEnd, soundForInteraction, soundForRadio, soundForRadioSent, soundForSignal, startMatchSound } from '../audio/events.js';
+import { play } from '../audio/engine.js';
 
 // What the mission looks like before the server has said anything: the clock is full and only the research data is open.
 export const initialMission = () => ({
@@ -28,6 +31,7 @@ export const live = { restored: null, latest: null, listener: null };
 const set = useSession.setState;
 let socket;
 let noticeTimer;
+let lastSignal = 'NORMAL';
 const TERMINAL_STATE = { REQUESTED: 'REQUESTED', APPROVED: 'APPROVED', STARTED: 'APPROVED', COLLECTED: 'DONE' };
 
 // Shows a short message for a few seconds.
@@ -61,6 +65,8 @@ export function signedIn(user) {
   // The server says this on a new match and again whenever we come back: ask for a full snapshot.
   socket.on(EVENTS.GAME_STARTED, (match) => {
     stopVoice();
+    stopAllLoops();
+    startMatchSound();
     live.restored = null;
     live.latest = null;
     set({ radio: [], match, ended: null, room: null, mission: initialMission(), hold: null, notice: '', terminals: {}, terminalRequests: [] });
@@ -73,11 +79,18 @@ export function signedIn(user) {
   socket.on(EVENTS.RADIO_MESSAGE, (m) => {
     if (!incoming(m)) return; // our own copy is already on screen
     add({ kind: 'radio', ...m });
+    soundForRadio();
     request(EVENTS.RADIO_ACK, { messageId: m.id });
   });
   socket.on(EVENTS.RADIO_STATUS, ({ messageId, status }) => update(messageId, { status }));
-  socket.on(EVENTS.SIGNAL_RECEIVED, (signal) => add({ kind: 'signal', ...signal }));
-  socket.on(EVENTS.DOOR_UNLOCK_REQUEST, ({ doorId }) => set((s) => ({ requests: [...new Set([...s.requests, doorId])] })));
+  socket.on(EVENTS.SIGNAL_RECEIVED, (signal) => {
+    add({ kind: 'signal', ...signal });
+    if (signal.senderRole !== useSession.getState().match?.role) soundForSignal();
+  });
+  socket.on(EVENTS.DOOR_UNLOCK_REQUEST, ({ doorId }) => {
+    play('terminalChirp', { gain: 0.4 });
+    set((s) => ({ requests: [...new Set([...s.requests, doorId])] }));
+  });
   socket.on(EVENTS.FACILITY_UPDATED, ({ doors, power, alarm, cameras }) => set((s) => ({
     doors,
     requests: s.requests.filter((id) => doors.find((d) => d.id === id)?.state === 'LOCKED'),
@@ -95,12 +108,16 @@ export function signedIn(user) {
     terminalRequests: s.terminalRequests.some((r) => r.terminalId === terminalId) ? s.terminalRequests : [...s.terminalRequests, { terminalId, name }],
   })));
   // The alarm is on exactly while the power is out.
-  socket.on(EVENTS.FACILITY_ALARM, ({ active }) => set((s) => ({ mission: { ...s.mission, alarm: active, power: !active } })));
+  socket.on(EVENTS.FACILITY_ALARM, ({ active }) => {
+    if (active !== useSession.getState().mission.alarm) soundForAlarm(active);
+    set((s) => ({ mission: { ...s.mission, alarm: active, power: !active } }));
+  });
   socket.on(EVENTS.INTERACTION_RESULT, (result) => {
     set({ hold: result.result === 'STARTED' ? { objectId: result.objectId, progress: result.progress ?? 0 } : null });
     // What the Explorer knows about a terminal: asked, approved (a hold only starts after approval), or downloaded.
     const known = TERMINAL_STATE[result.result];
     if (known) set((s) => ({ terminals: { ...s.terminals, [result.objectId]: known } }));
+    soundForInteraction(result);
     const text = noticeFor(result);
     if (text) tell(text);
   });
@@ -117,12 +134,15 @@ export function signedIn(user) {
   });
   socket.on(EVENTS.PLAYER_STATE, (state) => {
     live.latest = state;
+    if (state.signal && state.signal !== lastSignal && state.signal !== 'NORMAL') play('radioStatic', { gain: 0.5 });
+    lastSignal = state.signal;
     setSignal(state.signal);
     live.listener?.('state', state);
   });
   socket.on(EVENTS.GAME_ENDED, (ended) => {
     live.restored = null;
     live.latest = null;
+    soundForEnd(ended);
     set({ ended, match: null, matchRoom: null, room: null, hold: null, terminalRequests: [] });
   });
 }
@@ -177,6 +197,7 @@ export async function sendRadio(content) {
   const senderRole = useSession.getState().match.role;
   set((s) => ({ radio: [...s.radio, { kind: 'radio', id: local, senderRole, content, sentAt: Date.now(), status: 'SENDING' }].slice(-RADIO.HISTORY) }));
   const answer = await request(EVENTS.RADIO_SEND, { content });
+  if (answer.ok) soundForRadioSent();
   const change = answer.ok ? { id: answer.data.messageId, sentAt: answer.data.sentAt, status: 'SENT' } : { status: 'FAILED' };
   set((s) => ({ radio: s.radio.map((m) => (m.id === local ? { ...m, ...change } : m)), error: answer.ok ? s.error : answer.error.message }));
 }

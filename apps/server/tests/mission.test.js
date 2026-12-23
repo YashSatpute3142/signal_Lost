@@ -246,7 +246,7 @@ describe('a full mission', () => {
       { key: 'RESEARCH_DATA', status: 'COMPLETED', done: 3, total: 3 },
       { key: 'EXTRACTION', status: 'COMPLETED' },
     ]);
-    expect(ended.breakdown.map((l) => l.key)).toEqual(['GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'ESCAPE', 'TIME_BONUS', 'HEALTH_BONUS']);
+    expect(ended.breakdown.map((l) => l.key)).toEqual(['GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'ESCAPE', 'TIME_BONUS', 'HEALTH_BONUS', 'DIFFICULTY_BONUS']);
     const line = (key) => ended.breakdown.find((l) => l.key === key);
     expect([line('GENERATOR').points, line('TERMINALS').points, line('RESEARCH_DATA').points, line('ESCAPE').points, line('HEALTH_BONUS').points]).toEqual([500, 300, 300, 500, 300]);
     expect([line('TERMINALS').amount, line('RESEARCH_DATA').amount]).toEqual([2, 3]);
@@ -310,7 +310,7 @@ describe('the clock and the lockdown', () => {
     expect(ended.objectives.map((o) => o.status)).toEqual(['FAILED', 'FAILED', 'FAILED', 'FAILED']);
     expect(ended.objectives[1]).toEqual({ key: 'TERMINALS', status: 'FAILED', done: 0, total: 2 });
     expect(ended.objectives[2]).toEqual({ key: 'RESEARCH_DATA', status: 'FAILED', done: 0, total: 3 });
-    expect(ended.breakdown).toHaveLength(6);
+    expect(ended.breakdown).toHaveLength(7);
     expect(ended.breakdown.every((l) => l.points === 0 && l.earned === false)).toBe(true);
     expect(ex.events.filter((e) => e.event === 'mission:timer').some((e) => e.payload.remainingMs <= 1000)).toBe(true);
     expect(app.store.matches[0]).toMatchObject({ status: 'FAILED', result: { outcome: 'FAILURE', score: 0 } });
@@ -409,7 +409,7 @@ describe('after the mission: back to a lobby', () => {
     await ex.send('room:leave');
     const ended = await op.waitFor('game:ended');
     expect(ended).toMatchObject({ outcome: 'ABANDONED', reason: 'ABANDONED', score: 0 });
-    expect(ended.breakdown).toHaveLength(6);
+    expect(ended.breakdown).toHaveLength(7);
     await wait(400);
     const afterEnd = op.events.slice(op.events.findIndex((e) => e.event === 'game:ended'));
     expect(afterEnd.some((e) => e.event === 'room:updated' && e.payload.status === 'FULL')).toBe(false); // nothing to go back to

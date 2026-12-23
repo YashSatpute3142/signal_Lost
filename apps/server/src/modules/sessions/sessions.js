@@ -1,4 +1,4 @@
-import { ErrorCode, EVENTS, GAME, InteractionResult, MatchEventType, MatchOutcome, OBJECTIVES, ObjectiveKey, ObjectiveStatus, PlayerRole, SignalCondition } from '@signal-lost/shared';
+import { DEFAULT_DIFFICULTY, DIFFICULTY, ErrorCode, EVENTS, GAME, InteractionResult, MatchEventType, MatchOutcome, OBJECTIVES, ObjectiveKey, ObjectiveStatus, PlayerRole, SignalCondition } from '@signal-lost/shared';
 import { MissionPhase, missionOutcome, moveTo, objectiveList, scoreMission } from '@signal-lost/game-core';
 import { createLoop } from '../../game/engine/loop.js';
 import { advance } from '../../game/engine/simulate.js';
@@ -17,7 +17,7 @@ const MAX_QUEUE = 8; // inputs waiting for their turn; more than this are droppe
 
 // Owns every running match: the state, the input queues, the tick loop and the disconnect rules.
 // `out` is how it talks to players: { online, toUser, toSocket }.
-export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNECT_GRACE_MS, matchDurationMs = GAME.MATCH_DURATION_MS, lockdownMs, loopOptions = {}, testSignal, iceServers }) {
+export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNECT_GRACE_MS, matchDurationMs, lockdownMs, loopOptions = {}, testSignal, iceServers }) {
   const comms = createCommunication({ store, out, iceServers });
   const byMatch = new Map();
   const byUser = new Map();
@@ -257,7 +257,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     const { breakdown } = scoreMission({ generator: false, terminals: 0, samples: 0, escaped: false, remainingMs: 0, health: session.state.explorer.health });
     const ended = {
       outcome: MatchOutcome.ABANDONED, reason: 'ABANDONED', score: 0, durationMs: Math.round(session.elapsedMs),
-      objectives: objectiveList(session.state.mission), health: session.state.explorer.health, breakdown,
+      objectives: objectiveList(session.state.mission), health: session.state.explorer.health, breakdown, difficulty: session.difficulty,
     };
     for (const p of session.players) out.toUser(p.userId, EVENTS.GAME_ENDED, ended);
     announce(session);
@@ -279,10 +279,11 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     const { score, breakdown } = scoreMission({
       generator: done(ObjectiveKey.GENERATOR), terminals: logs.done, samples: samples.done,
       escaped, remainingMs: remainingMs(session), health: state.explorer.health,
+      multiplier: DIFFICULTY[session.difficulty].scoreMultiplier,
     });
     // An objective that was not completed is failed, including the optional one and a half-finished count.
     const objectives = objectiveList(state.mission).map((o) => ({ ...o, status: o.status === ObjectiveStatus.COMPLETED ? o.status : ObjectiveStatus.FAILED }));
-    const ended = { outcome, reason, score, durationMs: Math.round(session.elapsedMs), objectives, health: state.explorer.health, breakdown };
+    const ended = { outcome, reason, score, durationMs: Math.round(session.elapsedMs), objectives, health: state.explorer.health, breakdown, difficulty: session.difficulty };
     try {
       await store.finishMatch(session.matchId, {
         status: outcome === MatchOutcome.FAILURE ? 'FAILED' : 'COMPLETED',
@@ -314,7 +315,10 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
     async start(user) {
       const facility = maps[FACILITY_ID];
       const { room, matchId } = await rooms.start(user.id, { id: facility.id, name: facility.name, version: facility.version });
+      const level = DIFFICULTY[room.difficulty] ?? DIFFICULTY[DEFAULT_DIFFICULTY];
+      const durationMs = matchDurationMs ?? level.matchMs; // an explicit duration is for tests
       const session = {
+        difficulty: room.difficulty ?? DEFAULT_DIFFICULTY,
         matchId,
         roomId: room.id,
         code: room.code,
@@ -324,9 +328,9 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
         status: 'RUNNING',
         log: [],
         timers: new Set(),
-        config: { ...missionFor(facility.id), ...(lockdownMs ? { lockdownMs } : {}) }, // lockdownMs: a short one for tests
-        durationMs: matchDurationMs,
-        lastSecond: Math.ceil(matchDurationMs / 1000),
+        config: { ...missionFor(facility.id), lockdownMs: lockdownMs || level.lockdownMs }, // lockdownMs: a short one for tests
+        durationMs,
+        lastSecond: Math.ceil(durationMs / 1000),
         elapsedMs: 0,
         dirty: false,
         batteryChanged: false,
@@ -344,7 +348,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       for (const p of session.players) byUser.set(p.userId, session);
       for (const p of session.players) if (!out.online(p.userId)) markOffline(session, p);
       loop.start();
-      for (const p of session.players) out.toUser(p.userId, EVENTS.GAME_STARTED, { matchId, role: p.role });
+      for (const p of session.players) out.toUser(p.userId, EVENTS.GAME_STARTED, { matchId, role: p.role, difficulty: session.difficulty });
       announce(session);
       record(session, MatchEventType.MATCH_STARTED, user.id, { facility: facility.id, version: facility.version });
     },
@@ -361,7 +365,7 @@ export function createSessions({ store, rooms, maps, out, graceMs = GAME.RECONNE
       if (session.status === 'PAUSED' && session.players.every((p) => p.connected)) session.status = 'RUNNING';
       announce(session);
       tellTimer(session, true);
-      out.toUser(userId, EVENTS.GAME_STARTED, { matchId: session.matchId, role: player.role });
+      out.toUser(userId, EVENTS.GAME_STARTED, { matchId: session.matchId, role: player.role, difficulty: session.difficulty });
     },
 
     // The player's last socket closed. The match pauses and they get a grace period to return.

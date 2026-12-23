@@ -1,18 +1,79 @@
 @import 'tailwindcss';
 @theme {
-  --color-dark: #070908; --color-panel: #0e1210; --color-metal: #2f3a33; --color-dim: #7d8c80;
-  --color-text: #d5e0d2; --color-green: #8fc58a; --color-amber: #e8ac45;
+  --color-dark: #070908; --color-panel: #0e1210; --color-deep: #171d19; --color-metal: #2f3a33; --color-steel: #56665b; --color-dim: #7d8c80;
+  --color-text: #d5e0d2; --color-green: #8fc58a; --color-moss: #3f6b47; --color-amber: #e8ac45; --color-rust: #8a621f;
+  --color-red: #c4483b; --color-blood: #7a2d27; --color-coral: #ff8a70; --color-blue: #8fb6d6; --color-navy: #163656;
   --font-head: 'Silkscreen', monospace; --font-mono: 'IBM Plex Mono', monospace;
 }
 body { @apply bg-dark text-text font-mono; }
 h1, h2 { @apply font-head text-amber; }
-.btn { @apply block border-2 border-metal bg-panel px-4 py-3 text-left font-head hover:border-amber focus-visible:border-amber focus-visible:outline-none disabled:text-dim disabled:hover:border-metal; }
-.signal { animation: scroll-signal 3s linear infinite; }
-@keyframes scroll-signal { to { transform: translateX(-100px); } }
-@media (prefers-reduced-motion: reduce) { .signal { animation: none; } }
-.field { @apply w-full border-2 border-metal bg-panel px-3 py-2 text-text focus:border-amber focus:outline-none; }
+.pixel { image-rendering: pixelated; }
+
+/* ---- the look of every menu screen: a dark steel room with a faint tile grid and screen lines ---- */
+.screen { position: relative; min-height: 100vh; background-color: #070908;
+  background-image: linear-gradient(rgba(143, 197, 138, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(143, 197, 138, .045) 1px, transparent 1px);
+  background-size: 32px 32px; }
+.screen::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .16) 2px 3px); }
+.hazard-bar { height: 10px; background: repeating-linear-gradient(-45deg, #e8ac45 0 10px, #070908 10px 20px); border-block: 2px solid #070908; }
+
+/* ---- panels: a metal plate with a label tab and two rivets ---- */
+.panel { @apply relative border-2 border-metal bg-panel p-4 pt-5; }
+.panel::before, .panel::after { content: ''; position: absolute; top: 4px; width: 4px; height: 4px; background: #56665b; }
+.panel::before { left: 4px; } .panel::after { right: 4px; }
+.tab { @apply absolute -top-3 left-4 z-10 bg-metal px-2 font-head text-xs tracking-widest text-text uppercase; }
 .box { @apply border-2 border-metal bg-panel p-4; }
 
+/* ---- buttons: a hard shadow, and they sink when pressed ---- */
+.btn { @apply relative block w-full border-2 border-metal bg-panel px-4 py-3 text-left font-head tracking-wider uppercase focus-visible:outline-none disabled:text-dim;
+  box-shadow: 4px 4px 0 #070908; }
+.btn:hover:not(:disabled), .btn:focus-visible { @apply border-amber text-amber; box-shadow: 4px 4px 0 #8a621f; transform: translate(-1px, -1px); }
+.btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 #070908; }
+.btn:disabled { box-shadow: none; cursor: not-allowed; }
+.btn[aria-pressed='true'], .btn-go { @apply border-green text-green; }
+.btn-go:hover:not(:disabled), .btn-go:focus-visible { @apply border-text text-text; box-shadow: 4px 4px 0 #3f6b47; }
+.btn-main { @apply border-amber bg-amber text-dark; }
+.btn-main:hover:not(:disabled), .btn-main:focus-visible { @apply border-text bg-text text-dark; box-shadow: 4px 4px 0 #8a621f; }
+.btn-main:disabled { @apply border-metal bg-deep text-dim; }
+.btn[data-key]::after { content: attr(data-key); position: absolute; right: 12px; top: 50%; translate: 0 -50%; @apply border-2 border-metal px-1.5 text-xs text-dim; }
+.btn:hover[data-key]::after, .btn:focus-visible[data-key]::after { @apply border-amber text-amber; }
+.field { @apply w-full border-2 border-metal bg-dark px-3 py-2 text-text placeholder:text-metal focus:border-amber focus:outline-none; }
+.field:focus { box-shadow: 4px 4px 0 #8a621f; }
+:focus-visible { outline: 2px solid #e8ac45; outline-offset: 2px; }
+.btn:focus-visible, .field:focus-visible { outline: none; }
+
+/* ---- small parts ---- */
+.title { @apply font-head text-6xl leading-none tracking-wider text-amber sm:text-7xl; text-shadow: 3px 3px 0 #8a621f, 6px 6px 0 #070908; }
+.flick { animation: flick 7s steps(1) infinite; }
+.led { display: inline-block; width: 10px; height: 10px; border: 2px solid #070908; background: #2f3a33; vertical-align: -1px; }
+.led.on { background: #8fc58a; box-shadow: 0 0 0 2px #3f6b47; }
+.led.warn { background: #e8ac45; box-shadow: 0 0 0 2px #8a621f; }
+.led.bad { background: #c4483b; box-shadow: 0 0 0 2px #7a2d27; }
+.plate { @apply inline-flex gap-1; }
+.plate b { @apply flex h-14 w-11 items-center justify-center border-2 border-steel bg-deep font-head text-3xl text-text; box-shadow: inset 0 -4px 0 #070908; }
+.level { @apply relative border-2 border-metal bg-panel p-3 text-left; box-shadow: 4px 4px 0 #070908; }
+.level[aria-checked='true'] { transform: translate(-1px, -1px); }
+.level:not(:disabled):hover { @apply border-text; }
+.signal { animation: scroll-signal 3s linear infinite; }
 .alarm-frame { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 70px 12px rgba(196, 72, 59, .6); animation: alarm-pulse 1.2s ease-in-out infinite; }
+.stamp { @apply inline-block border-4 px-4 py-1 font-head text-3xl tracking-widest uppercase; rotate: -3deg; }
+
+/* ---- moving parts. All of it stops when "reduce motion" is on (see the settings page and the system setting). ---- */
+.page-enter { animation: page-enter .24s steps(5) both; }
+.blink { animation: blink 1.1s steps(1) infinite; }
+@keyframes page-enter { from { opacity: 0; transform: translateY(8px); } }
+@keyframes flick { 0%, 92%, 96%, 100% { opacity: 1; } 93%, 95% { opacity: .25; } 94% { opacity: .8; } }
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes scroll-signal { to { transform: translateX(-100px); } }
 @keyframes alarm-pulse { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .alarm-frame { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .signal, .alarm-frame, .page-enter, .flick, .blink { animation: none; } .btn { transition: none; } }
+.calm .signal, .calm .alarm-frame, .calm .page-enter, .calm .flick, .calm .blink { animation: none; }
+
+/* ---- in-game screens: same room, but no screen lines over the picture ---- */
+.screen-flat { min-height: 100vh; background-color: #070908;
+  background-image: linear-gradient(rgba(143, 197, 138, .04) 1px, transparent 1px), linear-gradient(90deg, rgba(143, 197, 138, .04) 1px, transparent 1px);
+  background-size: 32px 32px; }
+.frame { @apply w-full max-w-[1280px] border-2 border-metal bg-panel; box-shadow: 8px 8px 0 #070908; }
+.meter { display: flex; gap: 2px; height: 14px; padding: 2px; border: 2px solid #2f3a33; background: #070908; }
+.meter i { flex: 1; background: #171d19; }
+.meter i.on { background: var(--seg, #8fc58a); }

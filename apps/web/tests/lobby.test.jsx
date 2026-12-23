@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Room } from '../src/features/lobby/Lobby.jsx';
 
 afterEach(cleanup);
@@ -31,4 +31,31 @@ it('keeps Start disabled until both are ready', () => {
   const room = { ...ready('a'), status: 'FULL' };
   render(<Room room={room} userId="a" />);
   expect(screen.getByText('Start game needs two ready players').disabled).toBe(true);
+});
+
+describe('difficulty', () => {
+  it('shows all three levels with their times and marks the chosen one', () => {
+    render(<Room room={{ ...ready('a'), difficulty: 'HARD' }} userId="a" />);
+    const levels = screen.getAllByRole('radio');
+    expect(levels).toHaveLength(3);
+    expect(screen.getByRole('radio', { name: /hard/i }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /easy/i }).getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText('20 min to escape')).toBeTruthy();
+    expect(screen.getByText('12 min to escape')).toBeTruthy();
+    expect(screen.getByText('8 min to escape')).toBeTruthy();
+  });
+
+  it('only the host can change it', () => {
+    const host = render(<Room room={ready('a')} userId="a" />);
+    expect(screen.getByRole('radio', { name: /death/i }).disabled).toBe(false);
+    host.unmount();
+    render(<Room room={ready('a')} userId="b" />);
+    expect(screen.getByRole('radio', { name: /death/i }).disabled).toBe(true);
+    expect(screen.getByText('The host chooses the difficulty.')).toBeTruthy();
+  });
+
+  it('a room without a level counts as Easy', () => {
+    render(<Room room={ready('a')} userId="a" />);
+    expect(screen.getByRole('radio', { name: /easy/i }).getAttribute('aria-checked')).toBe('true');
+  });
 });

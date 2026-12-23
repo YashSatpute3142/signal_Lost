@@ -81,6 +81,7 @@ model GameRoom {
   status    RoomStatus   @default(WAITING_FOR_PLAYERS)
   createdAt DateTime     @default(now())
   expiresAt DateTime?
+  difficulty Difficulty  @default(EASY)
   host      User         @relation("RoomHost", fields: [hostId], references: [id])
   members   RoomMember[]
   match     Match?
@@ -193,4 +194,10 @@ model MatchResult {
   duration  Int
   createdAt DateTime     @default(now())
   match     Match        @relation(fields: [matchId], references: [id])
+}
+
+enum Difficulty {
+  EASY
+  HARD
+  DEATH
 }

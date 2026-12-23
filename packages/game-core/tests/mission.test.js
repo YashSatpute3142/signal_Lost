@@ -7,7 +7,7 @@ const points = (result) => Object.fromEntries(result.breakdown.map((line) => [li
 describe('score', () => {
   it('adds objectives, escape, seconds left and health when the Explorer escapes with everything', () => {
     const result = scoreMission({ generator: true, terminals: 2, samples: 3, escaped: true, remainingMs: 600500, health: 80 });
-    expect(points(result)).toEqual({ GENERATOR: 500, TERMINALS: 300, RESEARCH_DATA: 300, ESCAPE: 500, TIME_BONUS: 600, HEALTH_BONUS: 240 });
+    expect(points(result)).toEqual({ GENERATOR: 500, TERMINALS: 300, RESEARCH_DATA: 300, ESCAPE: 500, TIME_BONUS: 600, HEALTH_BONUS: 240, DIFFICULTY_BONUS: 0 });
     expect(result.score).toBe(2440);
     expect(result.breakdown.find((l) => l.key === ScoreKey.TIME_BONUS).amount).toBe(600); // whole seconds only
     expect(result.breakdown.find((l) => l.key === ScoreKey.TERMINALS).amount).toBe(2);
@@ -27,10 +27,22 @@ describe('score', () => {
     expect(scoreMission({ generator: false, terminals: 0, samples: 0, escaped: false, remainingMs: 0, health: 0 }).score).toBe(0);
   });
 
-  it('always lists the same six lines, in the same order', () => {
+  it('always lists the same seven lines, in the same order', () => {
     const keys = scoreMission({ generator: false, terminals: 0, samples: 0, escaped: false, remainingMs: 0, health: 0 }).breakdown.map((l) => l.key);
     expect(keys).toEqual(Object.values(ScoreKey));
-    expect(keys).toHaveLength(6);
+    expect(keys).toHaveLength(7);
+  });
+
+  it('multiplies everything earned on Hard and Death, and shows it as its own line', () => {
+    const base = { generator: true, terminals: 2, samples: 3, escaped: true, remainingMs: 300000, health: 100 };
+    const easy = scoreMission(base);
+    const hard = scoreMission({ ...base, multiplier: 1.5 });
+    const death = scoreMission({ ...base, multiplier: 2 });
+    expect(hard.score).toBe(Math.round(easy.score * 1.5));
+    expect(death.score).toBe(easy.score * 2);
+    expect(points(death).DIFFICULTY_BONUS).toBe(easy.score);
+    expect(hard.breakdown.at(-1)).toMatchObject({ key: ScoreKey.DIFFICULTY_BONUS, earned: true, amount: 1.5 });
+    expect(easy.breakdown.at(-1)).toMatchObject({ points: 0, earned: false });
   });
 
   it('never scores negative time or health', () => {

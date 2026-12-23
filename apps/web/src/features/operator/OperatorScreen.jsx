@@ -82,8 +82,8 @@ export default function OperatorScreen() {
   const controlled = map ? doors.filter((d) => d.electronic) : [];
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-3">
-      <div className="w-full max-w-[1280px] border-2 border-metal bg-panel">
+    <main className="screen-flat flex flex-col items-center justify-center p-3">
+      <div className="frame">
         <Header role="OPERATOR">
           FACILITY CONTROL · {mission.power ? <span className="text-green">POWER ON</span> : <span className="text-[#ff8a70]">POWER FAILURE · ALARM</span>}
         </Header>

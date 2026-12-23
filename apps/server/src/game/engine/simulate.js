@@ -1,4 +1,4 @@
-import { movePlayer } from '@signal-lost/game-core';
+import { facingFor, movePlayer } from '@signal-lost/game-core';
 
 // Advances a match by exactly one tick. input is the one queued input for this tick, or undefined.
 export function advance(map, state, input) {
@@ -8,6 +8,7 @@ export function advance(map, state, input) {
 
   explorer.sequence = input.sequence;
   if (!explorer.alive) return { processed: true, moved: false };
+  explorer.facing = facingFor(input.direction, explorer.facing);
   const { position } = movePlayer({
     map,
     doorStates: state.doorStates,

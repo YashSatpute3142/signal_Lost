@@ -4,7 +4,7 @@ const userFields = { id: true, username: true };
 
 export function createPrismaStore(db = new PrismaClient()) {
   const toRoom = (r) => r && {
-    id: r.id, code: r.code, hostId: r.hostId, status: r.status, expiresAt: r.expiresAt,
+    id: r.id, code: r.code, hostId: r.hostId, status: r.status, expiresAt: r.expiresAt, difficulty: r.difficulty,
     players: r.members.map((m) => ({ userId: m.userId, username: m.user.username, role: m.role, ready: m.isReady })),
   };
   const include = { members: { include: { user: { select: userFields } }, orderBy: { joinedAt: 'asc' } } };
@@ -19,8 +19,8 @@ export function createPrismaStore(db = new PrismaClient()) {
     }),
     deleteSession: (tokenHash) => db.session.deleteMany({ where: { tokenHash } }),
 
-    createRoom: async ({ code, hostId, expiresAt, players }) => toRoom(await db.gameRoom.create({
-      data: { code, hostId, expiresAt, members: { create: players.map((p) => ({ userId: p.userId, role: p.role })) } },
+    createRoom: async ({ code, hostId, expiresAt, players, difficulty }) => toRoom(await db.gameRoom.create({
+      data: { code, hostId, expiresAt, ...(difficulty ? { difficulty } : {}), members: { create: players.map((p) => ({ userId: p.userId, role: p.role })) } },
       include,
     })),
     findRoomIdByUser: async (userId) => (await db.roomMember.findFirst({
@@ -40,7 +40,7 @@ export function createPrismaStore(db = new PrismaClient()) {
       await tx.roomMember.createMany({
         data: room.players.map((p) => ({ roomId, userId: p.userId, role: p.role, isReady: p.ready, joinedAt: joined.get(p.userId) })),
       });
-      await tx.gameRoom.update({ where: { id: roomId }, data: { status: room.status, hostId: room.hostId, expiresAt: room.expiresAt } });
+      await tx.gameRoom.update({ where: { id: roomId }, data: { status: room.status, hostId: room.hostId, expiresAt: room.expiresAt, difficulty: room.difficulty } });
       return room;
     }),
 

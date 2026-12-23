@@ -94,13 +94,20 @@ export function createRooms(store) {
       const old = await store.updateRoom(oldRoomId, () => {});
       for (let tries = 0; ; tries++) {
         try {
-          const room = await store.createRoom({ code: newCode(), hostId: old.hostId, expiresAt: expiry(), players: old.players.map((p) => ({ userId: p.userId, role: p.role })) });
+          const room = await store.createRoom({ code: newCode(), hostId: old.hostId, expiresAt: expiry(), difficulty: old.difficulty, players: old.players.map((p) => ({ userId: p.userId, role: p.role })) });
           return await store.updateRoom(room.id, settle);
         } catch (error) {
           if (error.code !== 'P2002' || tries >= 4) throw error;
         }
       }
     }),
+    // Only the host picks the level. Both players must confirm again, so nobody starts a level they did not see.
+    selectDifficulty: (userId, difficulty) => inOrder(async () => edit(await current(userId), userId, (room) => {
+      if (room.hostId !== userId) throw new RoomError('FORBIDDEN', 'Only the host can choose the difficulty.');
+      if (room.difficulty === difficulty) return;
+      room.difficulty = difficulty;
+      room.players.forEach((p) => (p.ready = false));
+    })),
     selectRole: (userId, role) => inOrder(async () => edit(await current(userId), userId, (room, me) => {
       if (me.role === role) return;
       const holder = room.players.find((p) => p !== me && p.role === role);

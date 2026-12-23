@@ -20,6 +20,6 @@ Schema: `prisma/schema.prisma` (MySQL, Prisma 6).
 - `Objective` rows (`facilityId` + `key`, title, description, `isOptional`) are created the first time a mission is saved and reused afterwards.
 - The score breakdown, health and the end reason are stored in the `MISSION_ENDED` `MatchEvent` payload. `GET /api/results/:matchId` reads them from there.
 - Abandoned matches still have no `MatchResult`.
-- `Match.roomId` is unique, so a room holds one match. "Play again" therefore makes a **new** `GameRoom` row (new code, same host, same players and roles, nobody ready) and leaves the finished one as the match's history. No migration.
+- `Match.roomId` is unique, so a room holds one match. "Play again" therefore makes a **new** `GameRoom` row (new code, same host, same players and roles, nobody ready) and leaves the finished one as the match's history. No migration for that. Chat 9 adds one column: `GameRoom.difficulty` (enum EASY, HARD, DEATH, default EASY), migration `20261221120000_room_difficulty`. "Play again" copies it to the new room.
 - Database test: `npm run test:db` now also saves a finished mission, reads it back and checks that outsiders get nothing.
 

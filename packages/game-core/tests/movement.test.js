@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_HALF_SIZE, createDoorStates, movePlayer, spawnPosition, testMap } from '../index.js';
+import { PLAYER_HALF_SIZE, createDoorStates, facingFor, movePlayer, spawnPosition, testMap } from '../index.js';
 
 const move = (position, direction, extra = {}) => movePlayer({ map: testMap, position, direction, ...extra });
 const walk = (position, direction, ticks, extra) => {
@@ -47,5 +47,19 @@ describe('collision', () => {
 
   it('is stopped by an obstacle', () => {
     expect(walk({ x: 8.5, y: 5.5 }, { x: 1, y: 0 }, 20).x).toBeCloseTo(9 - PLAYER_HALF_SIZE);
+  });
+});
+
+describe('facing', () => {
+  it('turns toward the pressed direction, and keeps it when nothing is pressed', () => {
+    expect(facingFor({ x: 1, y: 0 }, 'down')).toBe('right');
+    expect(facingFor({ x: 0, y: -1 }, 'down')).toBe('up');
+    expect(facingFor({ x: 0, y: 0 }, 'left')).toBe('left');
+  });
+
+  it('a diagonal keeps the current side if it is one of the two, otherwise turns sideways', () => {
+    expect(facingFor({ x: 1, y: 1 }, 'down')).toBe('down');
+    expect(facingFor({ x: 1, y: 1 }, 'right')).toBe('right');
+    expect(facingFor({ x: -1, y: 1 }, 'up')).toBe('left');
   });
 });

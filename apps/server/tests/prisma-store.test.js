@@ -40,6 +40,13 @@ describe.skipIf(!process.env.RUN_DB_TESTS)('MySQL store (Chat 5 and 8 parts)', (
     return { room, a, b };
   }
 
+  it('keeps the difficulty of a room (Chat 9)', async () => {
+    const { room } = await readyRoom();
+    expect(room.difficulty).toBe('EASY');
+    await store.updateRoom(room.id, (r) => { r.difficulty = 'DEATH'; });
+    expect((await store.updateRoom(room.id, () => {})).difficulty).toBe('DEATH');
+  });
+
   afterAll(async () => {
     if (!db) return;
     const leftovers = await db.user.findMany({ where: { username: { startsWith: 'dbtest' } }, select: { id: true } });
@@ -107,15 +114,17 @@ describe.skipIf(!process.env.RUN_DB_TESTS)('MySQL store (Chat 5 and 8 parts)', (
     expect((await db.gameRoom.findUnique({ where: { id: room.id } })).status).toBe('COMPLETED');
     expect(await db.objectiveProgress.count({ where: { matchId } })).toBe(3);
     // Saving the same objectives for a second match reuses the objective rows.
-    const { room: second } = await readyRoom();
+    const { room: second, a: secondA } = await readyRoom();
     const next = await store.startMatch(second.id, { facility, check: () => {} });
     await store.finishMatch(next.matchId, { status: 'FAILED', facilityId: facility.id, result: { outcome: 'FAILURE', score: 0, duration: 5000 }, objectives });
     expect(await db.objective.count({ where: { facilityId: facility.id, key: 'GENERATOR' } })).toBe(1);
     await expect(store.finishMatch(matchId, { status: 'FAILED', facilityId: facility.id, result: { outcome: 'FAILURE', score: 1, duration: 1 }, objectives })).rejects.toBeTruthy(); // one result per match
 
     const list = await store.listResults(a.id);
-    expect(list[0]).toMatchObject({ matchId: next.matchId, outcome: 'FAILURE', score: 0, durationMs: 5000, role: expect.any(String) });
-    expect(list.map((r) => r.matchId)).toContain(matchId);
+    // Each player sees only their own mission (the second room has two other players).
+    expect(list.map((r) => r.matchId)).toEqual([matchId]);
+    expect(list[0]).toMatchObject({ outcome: 'FAILURE', score: 500, durationMs: 1200000, role: expect.any(String) });
+    expect(await store.listResults(secondA.id)).toMatchObject([{ matchId: next.matchId, outcome: 'FAILURE', score: 0, durationMs: 5000 }]);
     expect(await store.findResult(matchId, b.id)).toMatchObject({ outcome: 'FAILURE', score: 500, durationMs: 1200000, health: 75, role: 'OPERATOR' });
     expect((await store.findResult(matchId, a.id)).objectives).toHaveLength(3);
     const outsider = await store.createUser({ username: `${tag}out`.slice(0, 20), email: `${tag}out@test.dev`, passwordHash: 'x' });

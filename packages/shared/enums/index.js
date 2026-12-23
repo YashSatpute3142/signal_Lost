@@ -1,13 +1,15 @@
 const toEnum = (...values) => Object.freeze(Object.fromEntries(values.map((value) => [value, value])));
 
 export const PlayerRole = toEnum('EXPLORER', 'OPERATOR');
+export const Difficulty = toEnum('EASY', 'HARD', 'DEATH');
+export const Facing = toEnum('up', 'down', 'left', 'right');
 export const RoomStatus = toEnum('WAITING_FOR_PLAYERS', 'FULL', 'READY', 'STARTED', 'COMPLETED', 'CLOSED');
 export const MatchStatus = toEnum('RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'ABANDONED');
 export const MatchOutcome = toEnum('SUCCESS', 'PARTIAL_SUCCESS', 'FAILURE', 'ABANDONED');
 export const ObjectiveStatus = toEnum('LOCKED', 'AVAILABLE', 'IN_PROGRESS', 'COMPLETED', 'FAILED');
 export const RadioStatus = toEnum('SENT', 'DELIVERED');
 export const ObjectiveKey = toEnum('GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'EXTRACTION');
-export const ScoreKey = toEnum('GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'ESCAPE', 'TIME_BONUS', 'HEALTH_BONUS');
+export const ScoreKey = toEnum('GENERATOR', 'TERMINALS', 'RESEARCH_DATA', 'ESCAPE', 'TIME_BONUS', 'HEALTH_BONUS', 'DIFFICULTY_BONUS');
 export const EndReason = toEnum('EXTRACTED', 'TIME_UP', 'EXPLORER_DOWN', 'LOCKDOWN', 'ABANDONED');
 export const InteractionResult = toEnum('OPEN', 'CLOSED', 'LOCKED', 'PICKED_UP', 'STARTED', 'CANCELLED', 'RESTORED', 'COLLECTED', 'EXTRACTED', 'REQUESTED', 'APPROVED');
 export const MatchEventType = toEnum(

@@ -18,3 +18,13 @@ export function movePlayer({ map, doorStates = {}, position, direction, sprint =
   const velocity = seconds === 0 ? { x: 0, y: 0 } : { x: (x - position.x) / seconds, y: (y - position.y) / seconds };
   return { position: { x, y }, velocity };
 }
+
+// Which way a player faces after an input. Turning needs no movement: pressing into a wall still turns.
+// A diagonal keeps the current side when it can, otherwise it turns sideways.
+export function facingFor({ x, y }, current = 'down') {
+  if (x === 0 && y === 0) return current;
+  if (y === 0) return x > 0 ? 'right' : 'left';
+  if (x === 0) return y > 0 ? 'down' : 'up';
+  if ((x > 0 && current === 'right') || (x < 0 && current === 'left') || (y > 0 && current === 'down') || (y < 0 && current === 'up')) return current;
+  return x > 0 ? 'right' : 'left';
+}

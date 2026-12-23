@@ -1,6 +1,6 @@
 // Pure functions that build and read a match's state. No sockets, no database.
 import { EXPLORER, PlayerRole, SignalCondition } from '@signal-lost/shared';
-import { createDoorStates, createMission, getExplorerView, getRoomAt, getVisionRadius, spawnPosition } from '@signal-lost/game-core';
+import { createDoorStates, createMission, getExplorerView, getRoomAt, getVisionCone, getVisionRadius, spawnPosition } from '@signal-lost/game-core';
 
 const round = (n) => Math.round(n * 10000) / 10000;
 const point = ({ x, y }) => ({ x: round(x), y: round(y) });
@@ -24,6 +24,7 @@ export function createMatchState(map) {
       alive: true,
       battery: 100,
       flashlight: true,
+      facing: 'down', // the way the Explorer last turned; the flashlight beam points this way
       inventory: [],
       collectedIds: [],
       sequence: 0, // the last input the server has used
@@ -38,11 +39,12 @@ export function createMatchState(map) {
 
 // The line of sight only changes when the Explorer enters a new tile, so we reuse it until then.
 export function viewOf(map, state) {
-  const { position, flashlight, battery, collectedIds } = state.explorer;
+  const { position, flashlight, battery, collectedIds, facing } = state.explorer;
   const radius = getVisionRadius({ flashlightOn: flashlight, battery });
-  const key = [Math.floor(position.x), Math.floor(position.y), radius, state.doorVersion, collectedIds.length].join(',');
+  const cone = getVisionCone({ flashlightOn: flashlight, battery, facing });
+  const key = [Math.floor(position.x), Math.floor(position.y), radius, cone ? facing : '-', state.doorVersion, collectedIds.length].join(',');
   if (state.viewCache?.key !== key) {
-    state.viewCache = { key, view: getExplorerView({ map, doorStates: state.doorStates, position, radius, collectedIds }) };
+    state.viewCache = { key, view: getExplorerView({ map, doorStates: state.doorStates, position, radius, cone, collectedIds }) };
     for (const tile of state.viewCache.view.visibleTiles) state.explored.set(`${tile.x},${tile.y}`, tile);
     const room = getRoomAt(map, position);
     if (room) state.visitedRooms.add(room);
@@ -63,6 +65,7 @@ export function explorerPayload(map, state) {
     health: e.health,
     battery: Math.ceil(e.battery), // whole percent; never 0 while there is charge
     flashlight: e.flashlight,
+    facing: e.facing,
     inventory: e.inventory,
     signal: state.signal,
     visibleTiles,

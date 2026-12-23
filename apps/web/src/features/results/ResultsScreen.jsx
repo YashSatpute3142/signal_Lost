@@ -1,9 +1,10 @@
-import { OBJECTIVES } from '@signal-lost/shared';
-import { EVENTS } from '@signal-lost/shared';
+import { DIFFICULTY, EVENTS, OBJECTIVES } from '@signal-lost/shared';
 import { Link, useNavigate } from 'react-router';
 import { STATUS, formatTime } from '../mission/format.js';
+import { Screen } from '../../pages.jsx';
 import { clearEnded, send, useSession } from '../../socket/session.js';
 
+const STAMP = { SUCCESS: 'border-green !text-green', PARTIAL_SUCCESS: 'border-amber !text-amber', FAILURE: 'border-coral !text-coral', ABANDONED: 'border-dim !text-dim' };
 const TITLES = { SUCCESS: 'MISSION COMPLETE', PARTIAL_SUCCESS: 'PARTIAL SUCCESS', FAILURE: 'MISSION FAILED', ABANDONED: 'MISSION ENDED' };
 
 const WHY = {
@@ -22,12 +23,13 @@ const LINES = {
   ESCAPE: { yes: () => 'Explorer escaped', no: 'Explorer did not escape' },
   TERMINALS: { yes: (l, o) => `Facility logs downloaded: ${l.amount} of ${o?.total ?? l.amount}`, no: 'No facility logs downloaded' },
   TIME_BONUS: { yes: (l) => `Time left: ${l.amount} s`, no: 'Time bonus: only when the Explorer escapes' },
+  DIFFICULTY_BONUS: { yes: (l) => `Difficulty bonus: score ×${l.amount}`, no: 'Difficulty bonus: Hard and Death only' },
   HEALTH_BONUS: { yes: (l) => `Health left: ${l.amount}`, no: 'Health bonus: only when the Explorer escapes' },
 };
 const lineText = (line, objectives) => (line.earned ? LINES[line.key].yes(line, objectives.find((o) => o.key === line.key)) : LINES[line.key].no);
 
 export default function ResultsScreen({ ended }) {
-  const { outcome, score, durationMs, health, objectives, breakdown } = ended;
+  const { outcome, score, durationMs, health, objectives, breakdown, difficulty } = ended;
   const abandoned = outcome === 'ABANDONED';
   const navigate = useNavigate();
   const room = useSession((s) => s.room);
@@ -38,18 +40,19 @@ export default function ResultsScreen({ ended }) {
     navigate('/');
   };
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center gap-4 p-6">
-      <h1 className="text-4xl">{TITLES[outcome] ?? 'MISSION ENDED'}</h1>
+    <Screen width="max-w-3xl" label={`MISSION REPORT${difficulty ? ` · ${DIFFICULTY[difficulty]?.label.toUpperCase()}` : ''}`}>
+      <h1 className={`stamp self-start ${STAMP[outcome] ?? STAMP.ABANDONED}`}>{TITLES[outcome] ?? 'MISSION ENDED'}</h1>
       <p>{why(ended)}</p>
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <div className="box"><dt className="font-head text-xs text-dim">TIME</dt><dd className="font-head text-xl tabular-nums">{formatTime(durationMs)}</dd></div>
-        <div className="box"><dt className="font-head text-xs text-dim">EXPLORER HEALTH</dt><dd className="font-head text-xl">{Math.round(health)}</dd></div>
-        <div className="box col-span-2 sm:col-span-1"><dt className="font-head text-xs text-dim">SCORE</dt><dd className="font-head text-xl text-amber">{score}</dd></div>
+        <div className="panel"><dt className="font-head text-xs text-dim">TIME</dt><dd className="font-head text-xl tabular-nums">{formatTime(durationMs)}</dd></div>
+        <div className="panel"><dt className="font-head text-xs text-dim">EXPLORER HEALTH</dt><dd className="font-head text-xl">{Math.round(health)}</dd></div>
+        <div className="panel col-span-2 sm:col-span-1"><dt className="font-head text-xs text-dim">SCORE</dt><dd className="font-head text-xl text-amber">{score}</dd></div>
       </dl>
 
-      <section className="box">
-        <h2 className="mb-2 text-lg">Objectives</h2>
+      <section className="panel">
+        <span className="tab">Objectives</span>
+        <h2 className="sr-only">Objectives</h2>
         <ul className="flex flex-col gap-1">
           {OBJECTIVES.map(({ key, title, optional }) => {
             const status = STATUS[objectives.find((o) => o.key === key)?.status] ?? STATUS.FAILED;
@@ -66,8 +69,9 @@ export default function ResultsScreen({ ended }) {
       </section>
 
       {!abandoned && (
-        <section className="box">
-          <h2 className="mb-2 text-lg">Score</h2>
+        <section className="panel">
+          <span className="tab">Score</span>
+          <h2 className="sr-only">Score</h2>
           <table className="w-full">
             <caption className="sr-only">How the score was made</caption>
             <thead className="sr-only"><tr><th>Item</th><th>Points</th></tr></thead>
@@ -91,6 +95,6 @@ export default function ResultsScreen({ ended }) {
       <p className="text-sm text-dim">
         {abandoned ? 'Back to lobby: make or join a new game.' : 'Play again: back to the lobby with the same player. You can swap roles there and start a new mission. Leave game: back to the menu.'}
       </p>
-    </main>
+    </Screen>
   );
 }

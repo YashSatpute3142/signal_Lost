@@ -21,7 +21,7 @@ export function memoryStore() {
     },
     deleteSession: async (hash) => sessions.delete(hash),
     createRoom: async (data) => {
-      const room = { ...data, id: `r${rooms.size}`, status: 'WAITING_FOR_PLAYERS', players: data.players.map((p) => ({ ...p, username: name(p.userId), ready: false })) };
+      const room = { difficulty: 'EASY', ...data, id: `r${rooms.size}`, status: 'WAITING_FOR_PLAYERS', players: data.players.map((p) => ({ ...p, username: name(p.userId), ready: false })) };
       rooms.set(room.id, room);
       return structuredClone(room);
     },

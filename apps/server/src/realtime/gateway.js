@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { ErrorCode, EVENTS, RATE_LIMITS, socketSchemas } from '@signal-lost/shared';
+import { DEFAULT_DIFFICULTY, ErrorCode, EVENTS, RATE_LIMITS, socketSchemas } from '@signal-lost/shared';
 import { RoomError } from '../modules/rooms/rooms.js';
 import { createSessions } from '../modules/sessions/sessions.js';
 
@@ -31,7 +31,7 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
   };
 
   const view = (room) => ({
-    roomId: room.id, code: room.code, status: room.status, hostId: room.hostId,
+    roomId: room.id, code: room.code, status: room.status, hostId: room.hostId, difficulty: room.difficulty ?? DEFAULT_DIFFICULTY,
     players: room.players.map((p) => ({ ...p, connected: online(p.userId) })),
   });
   const publish = (room) => room && io.to(`room:${room.id}`).emit(EVENTS.ROOM_UPDATED, view(room));
@@ -79,6 +79,7 @@ export function createGateway(httpServer, { auth, rooms, store, maps, origin, li
       exit(user, await rooms.leave(user.id));
       return null;
     },
+    [EVENTS.ROOM_SELECT_DIFFICULTY]: async (_socket, user, { difficulty }) => publish(await rooms.selectDifficulty(user.id, difficulty)) && null,
     [EVENTS.PLAYER_SELECT_ROLE]: async (_socket, user, { role }) => publish(await rooms.selectRole(user.id, role)) && null,
     [EVENTS.PLAYER_READY]: async (_socket, user, { ready }) => publish(await rooms.ready(user.id, ready)) && null,
     [EVENTS.GAME_START]: async (_socket, user) => sessions.start(user).then(() => null),

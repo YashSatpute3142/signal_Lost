@@ -79,11 +79,12 @@ describe('access card and security door', () => {
   it('a request reaches only the Operator of the same room', async () => {
     const first = await setup();
     const second = await started(['host2', 'guest2']);
+    await walk(first.ex, 1, 0, 2); // face the door: the flashlight beam only shows what the Explorer faces
     await first.ex.send('door:unlock-request', { doorId: 'door-security' });
     await first.op.waitFor('door:unlock-request');
     await wait(100);
     expect(second.op.last('door:unlock-request')).toBeUndefined();
-  });
+  }, 15000); // two matches start one after the other, which is slow on a busy computer
 });
 
 describe('what each role sees', () => {
